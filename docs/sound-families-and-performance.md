@@ -28,3 +28,9 @@ O motor Dub deve ser dedicado e autêntico. Outras famílias compartilham algori
 
 ## Direção de DSP
 BPM/tap/MIDI clock, wavetable, ADSR, LFOs de pitch/rate contínuos, FX por timbre, Tape Echo inspirado em fita com BPM sync, Spring/Plate/Hall. Modulation matrix, filtros, macros, mutação e FX experimentais são propostas de expansão, ainda a validar. CPU/RAM físico ainda não medido.
+
+## Expansão aprovada: SYNTH + ARP
+- Sem Capture/gravador: a SP-404 já resolve com Skip Back.
+- Acrescentar modo SYNTH separado do SFX, com teclado cromático e arpejador. Somente três famílias de synth: ANALOG, ETHEREAL e EXPERIMENTAL (não ACID, METAL ou ORGANIC como bancos independentes).
+- Manter SFX como propósito principal, synth complementar ao SMK37. Base monofônica; vozes extra dependem de medição no FM1.
+- Proposta a validar: REC alterna SFX/SYNTH; ARP com BPM sync, padrões, gate, swing, latch, probabilidade e ratchet; FX ARP (disparo rítmico de timbres) como extensão opcional. Nenhuma implementação física por enquanto.
