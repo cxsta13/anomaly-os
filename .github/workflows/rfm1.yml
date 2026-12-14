@@ -19,8 +19,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang lld
       - name: Compile and validate RFM1
         run: bash native/build.sh
+      - name: Test on wasm3 0.5.0 (RemoteFM1 interpreter)
+        run: |
+          git clone --depth 1 --branch v0.5.0 https://github.com/wasm3/wasm3.git /tmp/wasm3
+          cc -O2 -I/tmp/wasm3/source /tmp/wasm3/source/m3_{bind,code,compile,core,emit,env,exec,function,info,module,parse}.c native/test-wasm3.c -lm -o /tmp/wasm3-test
+          /tmp/wasm3-test build/rfm1/anomaly-0.1.1.rfm1
       - uses: actions/upload-artifact@v4
         with:
-          name: anomaly-0.1.0-rfm1
-          path: build/rfm1/anomaly-0.1.0.rfm1
+          name: anomaly-0.1.1-rfm1
+          path: build/rfm1/anomaly-0.1.1.rfm1
           if-no-files-found: error

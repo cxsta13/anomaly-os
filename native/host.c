@@ -11,7 +11,7 @@
 #ifndef AN_SOURCE
 #define AN_SOURCE "https://github.com/cxsta13/anomaly-os"
 #endif
-#define AN_VERSION "0.1.0"
+#define AN_VERSION "0.1.1"
 #define AN_LICENSE "LicenseRef-Individual-Prototype"
 #if defined(__wasm__)
 #define EXPORT __attribute__((visibility("default"),used))
