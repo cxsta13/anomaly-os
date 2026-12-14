@@ -23,12 +23,21 @@ const path=e.rfm1_alloc(32);mem.set(Buffer.from('fm1core:staged\0'),path);e.rfm1
 assert.equal(mem[panel+115380],1);
 const out=e.rfm1_alloc(128*4);
 let ms=0;const keys=[0,2,4,6,7,9];
-for (let i=0;i<keys.length;i++){
- const k=keys[i];mem[panel+48+k]=110;dv.setUint32(panel,1<<k,true);e.rfm1_tick(ms++);let pk=0;
+const btn = n => 1<<mem[panel+115352+n];
+const press = n => {dv.setUint32(panel+4,btn(n),true);e.rfm1_tick(ms++);dv.setUint32(panel+4,0,true);e.rfm1_tick(ms++);e.rfm1_frame();};
+assert.equal(str(e.rfm1_label(22)),'CLASSIC');
+for (let i=0;i<12;i++){
+ if(i===6){press(1);assert.equal(str(e.rfm1_label(22)),'RAY');}
+ const k=keys[i%6];mem[panel+48+k]=110;dv.setUint32(panel,1<<k,true);e.rfm1_tick(ms++);let pk=0;
  for(let j=0;j<120;j++){e.rfm1_tick(ms++);e.rfm1_audio(out,128);if(j%5===0)e.rfm1_frame();const a=new Int16Array(e.memory.buffer,out,256);for(let n=0;n<256;n+=2){assert.equal(a[n],a[n+1]);pk=Math.max(pk,Math.abs(a[n]));}}
  assert(pk>100,'silent mode '+i);assert(pk<=24500);console.log('FX',i+1,'PCM peak',pk);
  dv.setUint32(panel,0,true);e.rfm1_tick(ms++);e.rfm1_audio(out,128);
 }
+press(2);assert.equal(str(e.rfm1_label(3)),'ATTACK');
+press(3);assert.equal(str(e.rfm1_label(3)),'SHAPE');
+press(3);assert.equal(str(e.rfm1_label(6)),'DEPTH');
+press(0);assert.equal(str(e.rfm1_label(3)),'TIME');press(0);assert.equal(str(e.rfm1_label(3)),'HEADS');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');
+const before=e.rfm1_flash_dirty();press(7);assert.equal(e.rfm1_flash_dirty(),before+1);
 dv.setInt32(panel+16+2*4,5,true);e.rfm1_tick(ms++);e.rfm1_frame();
 assert.equal(dv.getInt32(panel+16+2*4,true),0);
 const lcd=new Uint8Array(e.memory.buffer,panel+148,115200);assert(new Set(lcd).size>4,'LCD empty');
@@ -36,4 +45,4 @@ const bmp=Buffer.alloc(15+240*240*3);const header=Buffer.from('P6\n240 240\n255\
 fs.writeFileSync('build/rfm1/screen.ppm',Buffer.concat([header,bmp.subarray(15)]));
 const home=mem[panel+115352+6];dv.setUint32(panel+4,1<<home,true);e.rfm1_tick(ms++);e.rfm1_audio(out,128);assert(new Int16Array(e.memory.buffer,out,256).every(x=>x===0),'panic not silent');e.rfm1_free(out);
 const x=e.rfm1_alloc(1048576);assert(x>0);e.rfm1_free(x);assert(e.rfm1_alloc(1048576)>0);
-console.log('ABI6, boot, six engines, encoder, screen, panic and allocation PASS.');
+console.log('ABI6, boot, 12 engines, pages, persistence, encoder, screen, panic and allocation PASS.');

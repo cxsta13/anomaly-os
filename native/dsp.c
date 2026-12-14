@@ -1,129 +1,229 @@
 #include "dsp.h"
 #include "tables.h"
-const char *const an_names[6]={"DUB SIREN","DEATH RAY","UFO SIGNAL","RADIO STATIC","COSMIC DROP","BLACK HOLE"};
-const AnParams an_presets[6] = {
- {0,42,64,48,42,340,72,42,48},{12,34,88,66,57,210,66,45,48},
- {-12,64,78,42,48,380,82,46,48},{0,90,75,59,65,190,59,36,48},
- {7,21,74,52,34,290,75,47,48},{-24,6,56,33,76,640,90,58,48}};
+#include "waves.h"
+const char *const an_names[AN_ENGINE_COUNT]={"CLASSIC","WAIL","PULSE","SWEEP","TRILL","UNSTABLE","DEATH RAY","UFO SIGNAL","RADIO STATIC","COSMIC DROP","BLACK HOLE","SONAR"};
+const char *const an_pages[AN_PAGE_COUNT]={"PERFORM","OSC","ADSR","LFO 1","LFO 2","ECHO","TAPE","REVERB","DIRT","CLOCK"};
+const char *const an_divisions[8]={"FREE","1/16","1/8","1/8 D","1/4","1/4 D","1/2","1/4 T"};
+const char *const an_shapes[6]={"SINE","TRI","RAMP","SQUARE","S&H","RANDOM"};
+const char *const an_routes[5]={"PITCH","RATE","TONE","AMP","MORPH"};
+const char *const an_verbs[4]={"OFF","SPRING","PLATE","HALL"};
+/* Dub defaults are intentionally pulse-oscillator-based, not FM synth presets. */
+#define DUB(HZ,RT,DP,SH,CH,AT,REL,VER,FB) {.pitch=HZ,.motion=RT,.depth=DP,.color=67,.character=CH,.wave=75,.blend=0,.ratio=100,.attack=AT,.decay=100,.sustain=100,.release=REL,.shape=SH,.route=AN_PITCH,.lfo2rate=7,.lfo2depth=6,.lfo2shape=AN_RANDOM,.lfo2route=AN_RATE_MOD,.time=320,.feedback=FB,.mix=42,.heads=2,.wear=42,.wow_amt=36,.flutter_amt=22,.verb=VER,.verbmix=23,.verbdecay=46,.verbtone=55,.drive=38,.noise=6}
+#define FX(HZ,RT,DP,SH,WAV,BL,RA,AT,DEC,SUS,REL,ONE,L2RT,L2DP,L2SH,L2RO,VER,FB) {.pitch=HZ,.motion=RT,.depth=DP,.color=62,.character=55,.wave=WAV,.blend=BL,.ratio=RA,.attack=AT,.decay=DEC,.sustain=SUS,.release=REL,.oneshot=ONE,.shape=SH,.route=AN_PITCH,.lfo2rate=L2RT,.lfo2depth=L2DP,.lfo2shape=L2SH,.lfo2route=L2RO,.time=300,.feedback=FB,.mix=36,.heads=2,.wear=30,.wow_amt=26,.flutter_amt=19,.verb=VER,.verbmix=27,.verbdecay=63,.verbtone=60,.drive=25,.noise=7}
+const AnParams an_presets[AN_ENGINE_COUNT]={
+ DUB(610,31,66,AN_SQUARE,48,4,125,1,63),
+ DUB(470,9,86,AN_TRI,58,14,190,1,65),
+ DUB(780,49,25,AN_SQUARE,35,3,100,1,59),
+ DUB(385,7,92,AN_RAMP,64,9,180,1,68),
+ DUB(890,89,44,AN_SINE,45,4,100,1,58),
+ DUB(520,24,77,AN_RANDOM,68,8,200,1,70),
+ FX(980,12,91,AN_RAMP,65,55,171,6,460,0,180,1,31,38,AN_TRI,AN_RATE_MOD,2,61),
+ FX(360,27,63,AN_SINE,35,37,101,35,150,85,300,0,5,48,AN_SINE,AN_RATE_MOD,3,73),
+ FX(640,83,88,AN_HOLD,98,25,261,6,120,100,130,0,13,61,AN_RANDOM,AN_TONE,1,54),
+ FX(1380,24,95,AN_RAMP,21,46,149,4,310,0,190,1,32,28,AN_RAMP,AN_MORPH,2,64),
+ FX(92,5,44,AN_SINE,51,64,137,90,350,84,420,0,3,59,AN_RANDOM,AN_RATE_MOD,3,77),
+ FX(940,11,30,AN_TRI,4,26,200,7,175,0,280,1,23,29,AN_SINE,AN_AMP,3,68)
+};
 static int32_t clip(int32_t x,int32_t lo,int32_t hi){return x<lo?lo:x>hi?hi:x;}
-static int32_t qmul(int32_t x,int32_t y){return (x*y)>>15;}
-static int32_t abs32(int32_t x){return x<0?-x:x;}
-static int32_t sine(uint32_t p){return sin_table[p>>22];}
-static int32_t tri(uint32_t p){int32_t x=(int32_t)(p>>16);return x<32768?2*x-32768:98302-2*x;}
-static int32_t ramp(uint32_t p){return (int32_t)(p>>16)-32768;}
-static int32_t square(uint32_t p,uint32_t w){return p<w?28000:-28000;}
-static int32_t soft(int32_t x){int32_t a=abs32(x),v=a<16384?a:16384+((a-16384)>>2);v=clip(v,0,30000);return x<0?-v:v;}
-static int32_t randq(AnDSP *d){uint32_t r=d->rng;r^=r<<13;r^=r>>17;r^=r<<5;d->rng=r;return (int32_t)(r>>16)-32768;}
-static uint32_t step_for(int semitone){
-    uint32_t r=ratio_q16[clip(semitone,-96,96)+96];
-    /* 220 Hz oscillator, 0.19 Fs ceiling. 64-bit multiply only at control rate. */
-    uint64_t v=((uint64_t)21426120u*r)>>16;return v>816043786u?816043786u:(uint32_t)v;
+static int32_t qmul(int32_t a,int32_t b){return (a*b)>>15;}
+static int32_t soft(int32_t x){int32_t a=x<0?-x:x;if(a>16384)a=16384+(a-16384)/4;a=clip(a,0,30000);return x<0?-a:a;}
+static int32_t sine(uint32_t p){uint32_t i=p>>22;return sin_table[i]+(((int32_t)sin_table[(i+1)&1023]-sin_table[i])*(int32_t)((p>>14)&255)>>8);}
+static int32_t tri(uint32_t p){int32_t x=p>>16;return x<32768?2*x-32768:98302-2*x;}
+static int32_t rnd(AnDSP*d){uint32_t r=d->rng;r^=r<<13;r^=r>>17;r^=r<<5;d->rng=r;return (int32_t)(r>>16)-32768;}
+static int32_t lerp(int32_t a,int32_t b,int32_t frac){return a+(((b-a)*frac)>>8);}
+static int32_t read_wave(int wave,int mip,uint32_t p){
+ uint32_t i=p>>25;const int16_t*t=waves[wave][mip];return lerp(t[i],t[(i+1)&127],(p>>17)&255);
+}
+static int mip_for(uint32_t inc){return inc<65000000u?0:inc<130000000u?1:inc<260000000u?2:3;}
+static int32_t wave_at(int morph,uint32_t phase,uint32_t inc){
+ int w=clip(morph,0,1024);int i=w>>8,m=mip_for(inc);int32_t a=read_wave(i,m,phase);
+ return i==4?a:lerp(a,read_wave(i+1,m,phase),w&255);
+}
+static uint32_t hz_inc(int hz,int cents){
+ /* Interpolate the ratio LUT between adjacent semitones, never quantize pitch. */
+ int c=clip(cents,-7200,7200)+9600,i=c/100,f=c%100;
+ uint32_t a=ratio_q16[i],b=ratio_q16[i+1],r=a+(b-a)*(uint32_t)f/100u;
+ uint64_t step=((uint64_t)hz*97392u*r)>>16;
+ return step>750000000u?750000000u:(uint32_t)step;
+}
+static const uint8_t div_num[8]={1,1,1,3,1,3,2,2},div_den[8]={1,4,2,4,1,2,1,3};
+int an_delay_ms(const AnDSP*d){
+ int s=clip(d->p.echo_sync,0,7);
+ return clip(s?60000*div_num[s]/(clip(d->bpm,40,240)*div_den[s]):d->p.time,25,AN_DELAY_MAX_MS);
+}
+static uint32_t rate_inc(int rate,int sync,int bpm){
+ if(sync){return (uint32_t)(((uint64_t)bpm*div_den[sync]*4294967296ULL)/(60u*2756u*div_num[sync]));}
+ return (uint32_t)clip(rate,1,600)*155826u;
+}
+void an_sanitize(AnParams*p){
+#define C(n,a,b) p->n=(int16_t)clip(p->n,a,b)
+ C(pitch,40,3500);C(motion,1,300);C(depth,0,100);C(color,0,100);C(character,5,95);C(wave,0,100);C(blend,0,100);C(ratio,25,400);
+ C(attack,2,2000);C(decay,5,3000);C(sustain,0,100);C(release,5,3000);C(oneshot,0,1);
+ C(shape,0,5);C(route,0,4);C(sync,0,7);C(lfo2rate,1,300);C(lfo2depth,0,100);C(lfo2shape,0,5);C(lfo2route,0,4);C(lfo2sync,0,7);
+ C(time,25,AN_DELAY_MAX_MS);C(feedback,0,105);C(mix,0,100);C(echo_sync,0,7);C(heads,1,3);C(wear,0,100);C(wow_amt,0,100);C(flutter_amt,0,100);
+ C(verb,0,3);C(verbmix,0,100);C(verbdecay,0,100);C(verbtone,0,100);C(drive,0,100);C(noise,0,100);
+#undef C
 }
 void an_init(AnDSP*d){
-    unsigned char *x=(unsigned char*)d;for(uint32_t i=0;i<sizeof(*d);i++)x[i]=0;
-    d->p=an_presets[0];d->tape=1;d->rng=0x132b7ad5u;d->delay_q8=(AN_RATE*340u*256u)/1000u;
-    d->velocity=32767;d->one_amp=32767;d->subtick=31;
+ unsigned char*x=(unsigned char*)d;for(uint32_t i=0;i<sizeof(*d);i++)x[i]=0;
+ d->p=an_presets[0];d->bpm=90;d->master=55;d->tape=1;d->rng=0x132b7ad5;d->delay_q8=320u*5645u;d->subtick=15;
+}
+void an_select(AnDSP*d,int engine){if(engine<0||engine>=AN_ENGINE_COUNT)return;d->engine=(uint8_t)engine;d->p=an_presets[engine];}
+/* Piecewise linear ADSR with sample-level ramp, retrigger from present level. */
+static void segment(AnDSP*d,int stage,int goal,int ms){
+ d->stage=(uint8_t)stage;d->env_goal=goal*65536;d->env_left=(uint32_t)clip(ms,2,3000)*AN_RATE/1000;
+ d->env_step=(d->env_goal-d->env_q16)/(int32_t)d->env_left;
 }
 void an_trigger(AnDSP*d,int engine,int velocity){
-    if(engine<0||engine>=6)return;
-    d->engine=(uint8_t)engine;d->gate=1;d->active=1;d->env=0;
-    d->phase=d->phase2=d->lfo=d->age=0;d->one_amp=32767;d->hold=randq(d);
-    d->pitch_env=engine==1?18:engine==4?29:0;d->velocity=clip(velocity,1,127)*258;
-    d->hold_type=engine!=1&&engine!=4;d->subtick=31;d->lp1=d->lp2=0;
+ if(engine<0||engine>=AN_ENGINE_COUNT)return;
+ if(d->engine!=engine)an_select(d,engine);
+ d->gate=d->active=1;d->age=0;d->velocity=clip(velocity,1,127)*258;d->subtick=15;
+ if(d->p.oneshot){d->lfo=0;d->lfo2=0;}
+ segment(d,1,32767,d->p.attack);
 }
-void an_release(AnDSP*d){d->gate=0;}
+void an_release(AnDSP*d){d->gate=0;if(d->active&&!d->p.oneshot)segment(d,4,0,d->p.release);}
 void an_panic(AnDSP*d){
-    d->gate=d->active=0;d->env=d->level=d->tape_lp=d->tape_dc=d->lp1=d->lp2=0;
-    for(uint32_t i=0;i<AN_DELAY_LEN;i++)d->delay[i]=0;
+ d->gate=d->active=d->stage=0;d->env=d->env_q16=d->level=d->tape_lp=d->tape_dc=d->lp1=d->lp2=d->wet=d->wet_previous=d->rev_wet=d->rev_previous=d->previous_dry=0;d->env_left=0;
+ for(uint32_t i=0;i<AN_DELAY_LEN;i++)d->delay[i]=0;
+ for(uint32_t i=0;i<AN_REV_LEN;i++)d->rev[i]=0;
+ for(int i=0;i<4;i++)d->rev_lp[i]=0;
+}
+static int32_t lfo_value(int shape,uint32_t ph,int32_t hold,int32_t smooth){
+ switch(shape){case AN_TRI:return tri(ph);case AN_RAMP:return (int32_t)(ph>>16)-32768;case AN_SQUARE:return ph<0x80000000u?32767:-32767;case AN_HOLD:return hold;case AN_RANDOM:return smooth;default:return sine(ph);}
+}
+static void route_mod(int route,int32_t val,int depth,int32_t*cents,int32_t*tone,int32_t*amp,int32_t*morph){
+ int v=val*depth/100;
+ switch(route){case AN_PITCH:*cents+=v*3600/32768;break;case AN_TONE:*tone+=v*42/32768;break;case AN_AMP:*amp-=((32767-val)*depth/200);break;case AN_MORPH:*morph+=v/64;break;default:break;}
 }
 static void control(AnDSP*d){
-    AnParams*p=&d->p;uint16_t m=d->mods;int depth=clip(p->depth,0,100),ch=clip(p->character,0,100),color=clip(p->color,0,100);
-    int motion=clip(p->motion,1,300);if(m&AN_FAST)motion*=2;if(m&AN_SLOW)motion=(motion+1)/2;if(m&AN_CHAOS)motion+=motion/2;motion=clip(motion,1,600);
-    uint32_t old=d->lfo;
-    d->lfo+=(uint32_t)((uint64_t)motion*311652u); /* 32 samples / 44100 s, rate in 0.1 Hz */
-    if(d->lfo<old)d->hold=randq(d);
-    d->wow+=1777000u;d->flutter+=30200000u;
-    int32_t l=sine(d->lfo),t=tri(d->lfo),step=d->lfo<0x80000000u?32767:-32767;
-    int pitch=clip(p->pitch,-48,48)+(m&AN_PITCH_UP?12:0)-(m&AN_PITCH_DOWN?12:0);
-    if(m&AN_CHAOS)pitch+=(d->hold*5)>>15;
-    if(m&AN_SH)pitch+=(d->hold*depth*18/100)>>15;
-    int32_t ratio=65536;
-    switch(d->engine){
-    case 0:pitch+=((step*(100-ch)+t*ch)/100*depth*15/100)>>15;ratio=131072;break;
-    case 1:{int32_t target=18-depth*55/100;int duration=clip(390-motion,80,360);d->pitch_env=target+(18-target)*clip(duration-(int)d->age,0,duration)/duration;pitch+=d->pitch_env;ratio=183501;break;}
-    case 2:pitch+=(l*depth*16/100)>>15;ratio=65930+ch*38;break;
-    case 3:pitch+=(d->hold*depth*28/100)>>15;ratio=209715;break;
-    case 4:{int32_t target=29-depth*52/100;int duration=clip(110-motion/2,22,105);d->pitch_env=target+(29-target)*clip(duration-(int)d->age,0,duration)/duration;pitch+=d->pitch_env;ratio=98304;break;}
-    case 5:pitch-=10;pitch+=(l*depth*7/100)>>15;ratio=98304+ch*805;break;
-    }
-    if(m&AN_STOP){pitch-=clip((int)d->age/15,0,36);}
-    uint32_t target_inc=step_for(pitch);d->inc=target_inc;uint64_t a=((uint64_t)target_inc*(uint32_t)ratio)>>16;d->inc2=a>1073741824u?1073741824u:(uint32_t)a;
-    d->shape=ch*327;d->amp=(d->engine==2||d->engine==5)?25000+(l>>3):32767;
-    d->drive=32768+ch*430+(m&AN_DRIVE?30000:0); /* used via shifted 64-bit product only in DSP */
-    /* stable two one-pole stages; resonant feedback bounded, noise gets band-pass. */
-    d->filter_k=clip(600+color*245+(l*depth/100>>5),500,27000);
-    d->resonance=ch*100;
-    d->mix_q15=clip(p->mix+(m&AN_THROW?22:0),0,95)*327;
-    d->fb_q15=clip(p->feedback+(m&AN_THROW?17:0),0,108)*327;
-    if(m&AN_FREEZE)d->fb_q15=32767;
-    d->output_gain=clip(p->master,0,100)*230;
-    d->mod_delay=(sine(d->wow)*65+sine(d->flutter)*12)>>15;
-    if(d->engine==1||d->engine==4){int shift=d->engine==1?8:7;d->one_amp-=1+(d->one_amp>>shift);if(d->one_amp<=0){d->one_amp=0;d->active=0;d->env=0;}}
-    d->age++;
+ const AnParams*p=&d->p;uint16_t m=d->mods;uint32_t old=d->lfo2;
+ uint32_t r2=rate_inc(p->lfo2rate,p->lfo2sync,d->bpm);
+ if(p->route==AN_RATE_MOD){int l1=lfo_value(p->shape,d->lfo,d->hold,d->rand_smooth);r2=(uint32_t)(((uint64_t)r2*(uint32_t)clip(256+l1*p->depth/16384,32,512))>>8);}
+ d->lfo2+=r2;if(d->lfo2<old)d->hold2=rnd(d);
+ d->rand_smooth2+=(d->hold2-d->rand_smooth2)/32;
+ int32_t l2=lfo_value(p->lfo2shape,d->lfo2,d->hold2,d->rand_smooth2);
+ uint32_t rate=rate_inc(p->motion,p->sync,d->bpm);
+ /* LFO2 rate routing modulates physical phase velocity instead of changing notes. */
+ if(p->lfo2route==AN_RATE_MOD){int f=256+l2*p->lfo2depth/16384;rate=(uint32_t)(((uint64_t)rate*(uint32_t)clip(f,32,512))>>8);}
+ if(m&AN_FAST)rate*=2;
+ if(m&AN_SLOW)rate/=2;
+ if(m&AN_CHAOS)rate=(uint32_t)(((uint64_t)rate*(uint32_t)(256+d->hold2/256))>>8);
+ old=d->lfo;d->lfo+=rate;if(d->lfo<old)d->hold=rnd(d);
+ d->rand_smooth+=(d->hold-d->rand_smooth)/24;
+ int32_t l=lfo_value((m&AN_SH)?AN_HOLD:p->shape,d->lfo,d->hold,d->rand_smooth);
+ /* Dedicated Dub modes: asymmetrical charge/discharge, pulse duty cycling,
+    abrupt high/low (Classic) and free Hz drift. No keyboard quantization. */
+ if(d->engine<6){
+  if(d->engine==1&&p->shape==AN_TRI){uint32_t t=d->lfo>>16;int32_t z=t<46000?(int32_t)(t*65534u/46000u)-32767:32767-(int32_t)((t-46000)*65534u/19536u);l=z+(32767- (z*z>>15))/5;}
+  if(d->engine==3&&p->shape==AN_RAMP){int32_t z=(int32_t)(d->lfo>>17);l=32767-(int32_t)(((uint32_t)z*z)>>14);}
+ }
+ int32_t cents=0,tone=p->color,amp=32767,morph=p->wave*1024/100;
+ route_mod(p->route,l,p->depth,&cents,&tone,&amp,&morph);
+ if(d->engine<6&&p->route==AN_PITCH)cents=(cents*(d->engine==0?40:55))/100;
+ route_mod(p->lfo2route,l2,p->lfo2depth,&cents,&tone,&amp,&morph);
+ if(d->engine<6)cents+=sine(d->wow)/1024+d->rand_smooth2/1024;
+ if(d->engine==6||d->engine==9){int duration=clip(p->decay*AN_RATE/16000,1,10000);cents+=2400-4800*clip(d->age,0,duration)/duration;}
+ if(m&AN_PITCH_UP)cents+=1200;
+ if(m&AN_PITCH_DOWN)cents-=1200;
+ if(m&AN_STOP)cents-=clip(d->age*4,0,3600);
+ d->target_inc=hz_inc(p->pitch,cents);uint64_t b=(uint64_t)d->target_inc*p->ratio/100;d->target_inc2=b>750000000u?750000000u:(uint32_t)b;
+ if(!d->inc){d->inc=d->target_inc;d->inc2=d->target_inc2;}
+ d->tone=clip(tone,0,100);d->amp=clip(amp,0,32767);d->morph=clip(morph,0,1024);
+ d->pwm=clip(p->character*655/1+(d->engine==2?l/3:0),4500,61000);
+ if(d->engine==2)d->amp=qmul(d->amp,l>0?32767:4500);
+ d->filter_k=clip(1800+d->tone*275,1200,29500);
+ d->drive=32768+p->drive*430+(m&AN_DRIVE?25000:0);d->mix_q15=clip(p->mix+(m&AN_THROW?35:0),0,100)*327;
+ d->fb_q15=clip(p->feedback+(m&AN_THROW?12:0),0,105)*327;if(m&AN_FREEZE)d->fb_q15=32767;
+ d->output_gain=clip(d->master,0,100)*260;
+ d->wow+=936000u;d->flutter+=15100000u;
+ d->mod_delay=(sine(d->wow)*p->wow_amt/100+sine(d->flutter)*p->flutter_amt/600)*18/32768;
+ if(d->age<1000000)d->age++;
+ d->delay_goal=(uint32_t)((m&AN_STOP)?AN_DELAY_MAX_MS:an_delay_ms(d))*5645u;
+}
+/* FX at half rate: filtered input, 1.48 s delay with three head positions.
+   Small shared reverberator: two dispersion/diffusion allpasses, four damped combs.
+   Different line lengths, damping and diffusion for each mode; not convolution. */
+static int32_t tape_read(const AnDSP*d,int32_t delay){
+ delay=clip(delay,512,(AN_DELAY_LEN-3)*256);uint32_t i=(d->write-(uint32_t)(delay>>8))&(AN_DELAY_LEN-1);
+ return lerp(d->delay[i],d->delay[(i-1)&(AN_DELAY_LEN-1)],delay&255);
+}
+static const uint16_t offsets[6]={0,3000,5600,7900,9900,11000};
+static const uint16_t lengths[3][6]={{1163,1487,1867,1931,271,499},{1117,1423,1699,1877,137,317},{2311,2591,2179,1973,431,809}};
+static int32_t reverb(AnDSP*d,int32_t input){
+ int type=d->p.verb;if(!type)return 0;
+ const uint16_t*len=lengths[type-1];int32_t x=input;
+ for(int j=4;j<6;j++){uint16_t i=offsets[j]+d->rev_pos[j];int v=d->rev[i];int g=type==1?(j==4?24576:-21299):16384;int y=v-qmul(x,g);d->rev[i]=(int16_t)clip(x+qmul(y,g),-30000,30000);if(++d->rev_pos[j]>=len[j])d->rev_pos[j]=0;x=clip(y,-30000,30000);}
+ int32_t sum=0;int fb=17400+d->p.verbdecay*144;int damp=2200+d->p.verbtone*135;if(type==1)damp+=2600;
+ for(int j=0;j<4;j++){uint16_t i=offsets[j]+d->rev_pos[j];int v=d->rev[i];d->rev_lp[j]+=qmul(v-d->rev_lp[j],damp);int loop=type==1&&j%2?-d->rev_lp[j]:d->rev_lp[j];d->rev[i]=(int16_t)soft(x/3+qmul(loop,fb));if(++d->rev_pos[j]>=len[j])d->rev_pos[j]=0;sum+=v;}
+ return sum/3;
+}
+static void fx(AnDSP*d,int dry){
+ /* Fractional read target, calculated at control rate. */
+ uint32_t goal=d->delay_goal;int diff=(int)goal-(int)d->delay_q8;int step=diff/720;if(!step&&diff)step=diff>0?1:-1;d->delay_q8=(uint32_t)((int)d->delay_q8+step);
+ int offset=clip((int)d->delay_q8+d->mod_delay*256,512,(AN_DELAY_LEN-3)*256);
+ int32_t wet=tape_read(d,offset);
+ if(d->p.heads>=2)wet=(wet*2+tape_read(d,offset*2/3))/3;
+ if(d->p.heads>=3)wet=(wet*3+tape_read(d,offset/3))/4;
+ d->tape_lp+=qmul(wet-d->tape_lp,18000-d->p.wear*130);d->tape_dc+=(d->tape_lp-d->tape_dc)/256;
+ int32_t loop=d->tape_lp-d->tape_dc;
+ d->delay[d->write]=(int16_t)(d->tape?((d->mods&AN_FREEZE)?wet:soft(dry*3/4+qmul(clip(loop,-32767,32767),d->fb_q15))):0);
+ d->write=(d->write+1)&(AN_DELAY_LEN-1);
+ d->wet_previous=d->wet;d->wet=d->tape?loop:0;
+ if(d->rev_type!=d->p.verb){
+  for(int j=0;j<6;j++)d->rev_pos[j]=0;
+  for(int j=0;j<4;j++)d->rev_lp[j]=0;
+  for(uint32_t j=0;j<AN_REV_LEN;j++)d->rev[j]=0;
+  d->rev_type=(uint8_t)d->p.verb;
+ }
+ d->rev_previous=d->rev_wet;d->rev_wet=reverb(d,clip(dry/2+qmul(d->wet,d->mix_q15)/2,-30000,30000));
 }
 int16_t an_sample(AnDSP*d){
-    if(++d->subtick>=32){d->subtick=0;control(d);}
-    int32_t dry=0;
-    if(d->active){
-        int target=(d->hold_type&&!d->gate)?0:32767;
-        if(target){d->env+=(32767-d->env)/64+1;d->env=clip(d->env,0,32767);}
-        else{d->env-=1+(d->env>>10);if(d->env<=0){d->env=0;d->active=0;}}
-        d->phase+=d->inc;d->phase2+=d->inc2;
-        int32_t a=sine(d->phase),b=sine(d->phase2),x=0;
-        int32_t n=randq(d),ch=d->shape;
-        uint32_t width=0x80000000u+(uint32_t)(sine(d->lfo)*ch);
-        switch(d->engine){
-        case 0:x=square(d->phase,width);x+=(qmul(a-x,ch)>>1);break;
-        case 1:x=a+qmul(ramp(d->phase)-a,ch);x=(x*3+sine(d->phase+(uint32_t)(qmul(b,ch)*32768)))/4;break;
-        case 2:x=(a+b)/2;x+=qmul(sine(d->phase+(uint32_t)(qmul(b,ch)*65536))-x,ch);break;
-        case 3:x=qmul(n,20000+(sine(d->lfo)>>2))+(a>>3)+(square(d->phase,0x80000000u)>>4);break;
-        case 4:x=sine(d->phase+(uint32_t)(qmul(b,ch)*65536));x=(x*7+n)/8;break;
-        case 5:x=(a*2+b)/3;x+=qmul(qmul(a,b)-x,ch);x+=qmul(n,ch)>>4;break;
-        }
-        if(d->mods&AN_RING)x=qmul(x,b);
-        x=clip(x,-32767,32767);
-        x-=qmul(d->lp1-d->lp2,d->resonance);
-        d->lp1+=qmul(clip(x-d->lp1,-65535,65535),d->filter_k);
-        d->lp1=clip(d->lp1,-32767,32767);
-        d->lp2+=qmul(d->lp1-d->lp2,d->filter_k);
-        d->lp2=clip(d->lp2,-32767,32767);
-        x=d->engine==3?clip((d->lp1-d->lp2)*2,-32767,32767):d->lp2;
-        x=soft((x*(d->drive>>2))>>13);
-        x=qmul(qmul(qmul(x,d->env),d->one_amp),d->velocity);
-        dry=qmul(x,d->amp);
-    }
-    /* Fractional tape read head, no floating point. 1s maximum. */
-    uint32_t ms=(uint32_t)clip(d->p.time,35,AN_DELAY_MAX_MS);
-    if(d->mods&AN_STOP)ms=AN_DELAY_MAX_MS;
-    uint32_t goal=(ms*11289u);
-    int32_t diff=(int32_t)goal-(int32_t)d->delay_q8;
-    int32_t move=diff/2048;if(!move&&diff)move=diff>0?1:-1;
-    d->delay_q8=(uint32_t)((int32_t)d->delay_q8+move);
-    int32_t delay=clip((int32_t)d->delay_q8+(d->mod_delay*256),512,(AN_DELAY_LEN-3)*256);
-    int32_t ri=(int32_t)d->write-(delay>>8);if(ri<0)ri+=AN_DELAY_LEN;
-    uint32_t next=ri?(uint32_t)(ri-1):AN_DELAY_LEN-1;int32_t wet=d->delay[ri]+(((int32_t)d->delay[next]-d->delay[ri])*(delay&255)>>8);
-    d->tape_lp+=(wet-d->tape_lp)>>3;d->tape_dc+=(d->tape_lp-d->tape_dc)>>9;
-    int32_t record=0;
-    if(d->tape){
-        int32_t loop=d->tape_lp-d->tape_dc;
-        record=(d->mods&AN_FREEZE)?wet:soft((dry*3>>2)+qmul(clip(loop,-32767,32767),d->fb_q15));
-    }
-    d->delay[d->write]=(int16_t)record;if(++d->write>=AN_DELAY_LEN)d->write=0;
-    int32_t mix=d->tape?d->mix_q15:0;
-    int32_t result=qmul(soft(qmul(dry,32767-(mix>>2))+qmul(wet,mix)),d->output_gain);
-    if(abs32(result)>d->level)d->level=abs32(result);else if(d->level>0)d->level-=1+(d->level>>10);
-    return (int16_t)clip(result,-24500,24500);
+ if(++d->subtick>=16){d->subtick=0;control(d);}
+ int32_t dry=0;
+ if(d->active){
+  if(d->env_left){
+   d->env_q16+=d->env_step;
+   if(!--d->env_left){
+    d->env_q16=d->env_goal;
+    if(d->stage==1)segment(d,2,d->p.sustain*32767/100,d->p.decay);
+    else if(d->stage==2){if(d->p.oneshot||!d->gate)segment(d,4,0,d->p.release);else d->stage=3;}
+    else if(d->stage==4){d->active=0;d->stage=0;}
+   }
+  }
+  d->env=d->env_q16>>16;
+  /* A linear-ish short slew between control-rate targets suppresses zipper noise.
+     Deliberately fast transitions on classic square LFO, but no semitone steps. */
+  int32_t a=(int32_t)d->target_inc-(int32_t)d->inc,b=(int32_t)d->target_inc2-(int32_t)d->inc2;
+  d->inc=(uint32_t)((int32_t)d->inc+a/8+(a>0&&a<8)-(a<0&&a>-8));
+  d->inc2=(uint32_t)((int32_t)d->inc2+b/8+(b>0&&b<8)-(b<0&&b>-8));
+  d->phase+=d->inc;d->phase2+=d->inc2;
+  int32_t x,y=sine(d->phase2);
+  if(d->engine<6){
+   /* Bandlimited pulse via two phase-offset saws. Asymmetric duty and
+      a little triangle bleed emulate a simple analog oscillator. */
+   int m=mip_for(d->inc);x=(read_wave(2,m,d->phase)-read_wave(2,m,d->phase+(uint32_t)d->pwm*65536u))/2;
+   x=clip(x*2,-32767,32767);x=lerp(read_wave(1,m,d->phase),x,208+d->p.wave*47/100);
+  }else{
+   x=wave_at(d->morph,d->phase,d->inc);
+   int32_t v=wave_at(clip(d->morph+256,0,1024),d->phase2,d->inc2);
+   x=lerp(x,v,d->p.blend*256/100);
+   if(d->engine==6||d->engine==9)x=lerp(x,sine(d->phase+(uint32_t)(y*8192)),d->p.character*2);
+   if(d->engine==10)x=lerp(x,qmul(x,v),d->p.character*2);
+  }
+  int noise=rnd(d);d->noise_value+=(noise-d->noise_value)/4;
+  x=lerp(x,noise,d->engine==8?150+d->p.noise: d->p.noise);
+  if(d->mods&AN_RING)x=qmul(x,y);
+  d->lp1+=qmul(x-d->lp1,d->filter_k);d->lp2+=qmul(d->lp1-d->lp2,d->filter_k);
+  x=d->engine==8?clip((d->lp1-d->lp2)*3,-32767,32767):d->lp2;
+  x=soft((x*(d->drive>>2))>>13);
+  dry=qmul(qmul(qmul(x,d->env),d->velocity),d->amp);
+ }
+ int32_t prev=d->previous_dry;d->previous_dry=dry;
+ if(d->fx_half){fx(d,(prev+dry)/2);d->fx_half=0;}else d->fx_half=1;
+ int32_t wet=d->fx_half?(d->wet+d->wet_previous)/2:d->wet;
+ int32_t rv=d->fx_half?(d->rev_wet+d->rev_previous)/2:d->rev_wet;
+ int32_t out=qmul(soft(dry+qmul(wet,d->mix_q15)+qmul(clip(rv,-32767,32767),d->p.verbmix*300)),d->output_gain);
+ int a=out<0?-out:out;if(a>d->level)d->level=a;else if(d->level>0)d->level-=1+(d->level>>10);
+ return (int16_t)clip(out,-24500,24500);
 }
-void an_audio(AnDSP*d,int16_t*stereo,uint32_t frames){
-    for(uint32_t i=0;i<frames;i++){int16_t x=an_sample(d);stereo[i*2]=x;stereo[i*2+1]=x;}
-}
+void an_audio(AnDSP*d,int16_t*stereo,uint32_t frames){for(uint32_t i=0;i<frames;i++){int16_t s=an_sample(d);stereo[2*i]=stereo[2*i+1]=s;}}
