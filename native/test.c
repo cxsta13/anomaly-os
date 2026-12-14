@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include "dsp.h"
+#include "arp.h"
 static AnDSP d;
 static int sample(void){int v=an_sample(&d);assert(abs(v)<=24500);return v;}
 int main(void){
@@ -22,4 +23,14 @@ int main(void){
  }
  an_init(&d);d.p.feedback=105;d.p.depth=100;d.p.color=100;d.p.character=95;d.master=100;d.p.pitch=3500;d.p.motion=300;d.p.mix=100;d.p.heads=3;d.p.verb=3;d.p.verbmix=100;d.p.verbdecay=100;d.mods=AN_CHAOS|AN_THROW|AN_DRIVE|AN_RING;
  an_trigger(&d,0,127);for(int j=0;j<441000;j++){if(j%44100==0)d.p.time=d.p.time==25?1480:25;sample();}an_panic(&d);for(int i=0;i<2048;i++)assert(sample()==0);puts("Max feedback, time sweep and panic PASS");
+ for(int f=0;f<13;f++){
+  an_init(&d);an_select(&d,65);d.p.insert=f;d.p.insertamt=100;d.p.resonance=95;d.p.filter=f%4;d.p.verbmix=100;d.p.mod1src=2;d.p.mod1dst=5;d.p.mod1amt=100;d.p.mod2src=0;d.p.mod2dst=6;d.p.mod2amt=100;
+  d.anomaly_target=32767;an_trigger(&d,65,127);for(int i=0;i<44100;i++)sample();assert(d.anomaly>1000);d.anomaly_target=0;for(int i=0;i<88200;i++)sample();assert(d.anomaly==0);
+  an_panic(&d);for(int i=0;i<128;i++)assert(sample()==0);
+ }
+ puts("13 insert modes, four filters, matrix, ANOMALY slew and panic PASS");
+ an_init(&d);an_select(&d,48);d.p.depth=0;d.p.lfo2depth=0;d.p.glide=0;d.note=57;an_trigger(&d,48,127);for(int i=0;i<2304;i++)sample();uint32_t lo=d.inc;d.note=69;an_trigger(&d,48,127);for(int i=0;i<2304;i++)sample();assert(d.inc>(uint64_t)lo*199/100&&d.inc<(uint64_t)lo*201/100);puts("Chromatic octave frequency PASS");
+ AnArp a;ar_init(&a);a.enabled=1;ar_add(&a,64,100);ar_add(&a,60,110);ar_add(&a,67,120);AnParams p=an_presets[48];p.arpdiv=2;p.arpgate=50;p.arpratchet=1;int note=0,vel=0,events=0,last=-1,offs=0;for(int i=0;i<22048;i++){int ev=ar_sample(&a,&p,120,1,&note,&vel);if(ev>0){int order[]={60,64,67,60};assert(note==order[events]);if(last>=0)assert(i-last==5512);last=i;events++;}else if(ev<0)offs++;}assert(events==4&&offs==4);
+ ar_clear(&a);ar_add(&a,60,100);p.arpratchet=2;p.arpprob=0;for(int i=0;i<11025;i++)assert(ar_sample(&a,&p,120,1,&note,&vel)<=0);puts("Sample-clocked ARP order, division, gate and probability PASS");
+
 }

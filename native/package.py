@@ -13,7 +13,7 @@ def section(name,data):
     return b'\x00'+uleb(len(payload))+payload
 wasm=Path(sys.argv[1]).read_bytes()
 assert wasm[:8]==b'\0asm\x01\0\0\0'
-manifest={"rfm1":1,"abi":6,"id":"anomaly","name":"ANOMALY OS","version":"0.2.0","license":"LicenseRef-Individual-Prototype","source_url":sys.argv[3],"authors":["Cxsta"],"built_by":"ANOMALY native core / freestanding clang","memory_mib":8}
+manifest={"rfm1":1,"abi":6,"id":"anomaly","name":"ANOMALY OS","version":"0.3.0","license":"LicenseRef-Individual-Prototype","source_url":sys.argv[3],"authors":["Cxsta"],"built_by":"ANOMALY native core / freestanding clang","memory_mib":8}
 skin={"skin":1,"theme":{"body":"#EEE9DC","key":"#EEE9DC","knob":"#292D2E","led":"#D05038","bezel":"#292D2E"}}
 def j(v):return json.dumps(v,separators=(',',':')).encode()
 out=wasm+section("rfm1",j(manifest))+section("rfm1.credits",b"ANOMALY OS / Cxsta. Original procedural DSP and pixel art.")+section("rfm1.skin",j(skin))

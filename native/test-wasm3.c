@@ -37,20 +37,28 @@ int main(int argc,char**argv){
  uint32_t path=ret1("rfm1_alloc",32);require(path>0,"alloc path");strcpy((char*)mem+path,"fm1core:staged");check(m3_CallV(find("rfm1_options"),path,0,0,1),"options");
  IM3Function boot=find("rfm1_boot_options");check(m3_CallV(boot,-1,0,-1),"boot options");uint32_t br;check(m3_GetResultsV(boot,&br),"boot result");require(br==1,"boot opts accepted");
  mem[p+115380]=2;call1("rfm1_init",0);call1("rfm1_free",path);require(mem[p+115380]==1,"panel ready");
- uint32_t out=ret1("rfm1_alloc",512);require(out>0,"audio alloc");uint32_t ms=0;uint8_t keys[6]={0,2,4,6,7,9};
- uint32_t home=1u<<mem[p+115352+6];
+ uint32_t out=ret1("rfm1_alloc",512);require(out>0,"audio alloc");uint32_t ms=1;uint8_t white[16]={0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26};
+ uint32_t home=1u<<mem[p+115352+6],rec=1u<<mem[p+115352+11];
  IM3Function tick=find("rfm1_tick"),audio=find("rfm1_audio"),frame=find("rfm1_frame");
- for(int i=0;i<12;i++){
-   if(i==6){wr32(mem+p+4,1u<<mem[p+115352+1]);check(m3_CallV(tick,ms++),"bank toggle");wr32(mem+p+4,0);check(m3_CallV(tick,ms++),"bank release");}
-   wr32(mem+p+4,home);check(m3_CallV(tick,ms++),"panic tick");wr32(mem+p+4,0);check(m3_CallV(tick,ms++),"release panic");
-   wr32(mem+p,1u<<keys[i%6]);mem[p+48+keys[i%6]]=110;check(m3_CallV(tick,ms++),"key down");int peak=0;
-   for(int j=0;j<32;j++){check(m3_CallV(tick,ms++),"tick");check(m3_CallV(audio,out,128),"audio");if(j%8==0)check(m3_CallV(frame),"frame");
-     for(int k=0;k<128;k++){int x=rd16(mem+out+k*4),y=rd16(mem+out+k*4+2);require(x==y,"mono stereo duplicate");if(abs(x)>peak)peak=abs(x);}}
-   printf("wasm3 FX %d: PCM peak %d\n",i+1,peak);require(peak>100&&peak<=24500,"audio bounded and non-silent");
-   wr32(mem+p,0);check(m3_CallV(tick,ms++),"key up");
+ #define TICK() check(m3_CallV(tick,ms++),"tick")
+ #define PRESS(v) do{wr32(mem+p+4,(v));TICK();wr32(mem+p+4,0);TICK();}while(0)
+ #define PANIC() do{wr32(mem+p+4,home);TICK();ms+=460;TICK();wr32(mem+p+4,0);TICK();}while(0)
+ for(int bank=0;bank<11;bank++){
+   if(bank<8){PANIC();wr32(mem+p,1u<<white[bank]);TICK();wr32(mem+p,0);TICK();}
+   else if(bank==8){PRESS(rec);}
+   else{wr32(mem+p+16,1);TICK();}
+   for(int j=0;j<6;j++){
+    PANIC();int k=bank<8?white[8+j]:7;
+    if(bank>=8&&j){wr32(mem+p+16+4,1);TICK();}
+    wr32(mem+p,1u<<k);mem[p+48+k]=110;TICK();int peak=0;
+    for(int block=0;block<72;block++){TICK();check(m3_CallV(audio,out,128),"audio");if(block%24==0)check(m3_CallV(frame),"frame");
+      for(int n=0;n<256;n++){int x=rd16(mem+out+n*2);if(abs(x)>peak)peak=abs(x);}}
+    printf("wasm3 bank %d slot %d: PCM peak %d\n",bank,j,peak);require(peak>100&&peak<=24500,"audio bounded and non-silent");
+    wr32(mem+p,0);TICK();
+   }
  }
  wr32(mem+p+16+2*4,5);check(m3_CallV(tick,ms++),"encoder");check(m3_CallV(frame),"screen");require(rd32(mem+p+16+2*4)==0,"encoder consumed");require(rd32(mem+p+115348)>0,"screen written");
- wr32(mem+p+4,home);check(m3_CallV(tick,ms++),"panic");check(m3_CallV(audio,out,128),"panic audio");for(int i=0;i<256;i++)require(rd16(mem+out+2*i)==0,"panic silence");
+ PANIC();check(m3_CallV(audio,out,128),"panic audio");for(int i=0;i<256;i++)require(rd16(mem+out+2*i)==0,"panic silence");
  call1("rfm1_free",out);call0("rfm1_shutdown");
- puts("wasm3: boot, 12 engines, framebuffer, encoder, panic PASS");m3_FreeRuntime(runtime);m3_FreeEnvironment(env);free(binary);return 0;
+ puts("wasm3: boot, 66 timbres (SFX and synth), framebuffer, encoder, panic PASS");m3_FreeRuntime(runtime);m3_FreeEnvironment(env);free(binary);return 0;
 }

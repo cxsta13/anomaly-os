@@ -34,3 +34,6 @@ BPM/tap/MIDI clock, wavetable, ADSR, LFOs de pitch/rate contínuos, FX por timbr
 - Acrescentar modo SYNTH separado do SFX, com teclado cromático e arpejador. Somente três famílias de synth: ANALOG, ETHEREAL e EXPERIMENTAL (não ACID, METAL ou ORGANIC como bancos independentes).
 - Manter SFX como propósito principal, synth complementar ao SMK37. Base monofônica; vozes extra dependem de medição no FM1.
 - Proposta a validar: REC alterna SFX/SYNTH; ARP com BPM sync, padrões, gate, swing, latch, probabilidade e ratchet; FX ARP (disparo rítmico de timbres) como extensão opcional. Nenhuma implementação física por enquanto.
+
+## 0.3.0 — implementação experimental RemoteFM1
+Implementados os 66 timbres, modos SFX/SYNTH, novas teclas, arp, macros, filtros, modenv/matrix, insert experimental, reverb estéreo, mutação/evolve/generate, favoritos e novo save. Consulte native/README.md para controles e limites; não flashar no FM1 físico.

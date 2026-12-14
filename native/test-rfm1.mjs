@@ -22,27 +22,44 @@ assert.equal(e.rfm1_flash_stage(0,0),1);
 const path=e.rfm1_alloc(32);mem.set(Buffer.from('fm1core:staged\0'),path);e.rfm1_options(path,0,0,1);e.rfm1_boot_options(-1,0,-1);mem[panel+115380]=2;e.rfm1_init(0);e.rfm1_free(path);
 assert.equal(mem[panel+115380],1);
 const out=e.rfm1_alloc(128*4);
-let ms=0;const keys=[0,2,4,6,7,9];
-const btn = n => 1<<mem[panel+115352+n];
-const press = n => {dv.setUint32(panel+4,btn(n),true);e.rfm1_tick(ms++);dv.setUint32(panel+4,0,true);e.rfm1_tick(ms++);e.rfm1_frame();};
-assert.equal(str(e.rfm1_label(22)),'CLASSIC');
-for (let i=0;i<12;i++){
- if(i===6){press(1);assert.equal(str(e.rfm1_label(22)),'RAY');}
- const k=keys[i%6];mem[panel+48+k]=110;dv.setUint32(panel,1<<k,true);e.rfm1_tick(ms++);let pk=0;
- for(let j=0;j<120;j++){e.rfm1_tick(ms++);e.rfm1_audio(out,128);if(j%5===0)e.rfm1_frame();const a=new Int16Array(e.memory.buffer,out,256);for(let n=0;n<256;n+=2){assert.equal(a[n],a[n+1]);pk=Math.max(pk,Math.abs(a[n]));}}
- assert(pk>100,'silent mode '+i);assert(pk<=24500);console.log('FX',i+1,'PCM peak',pk);
- dv.setUint32(panel,0,true);e.rfm1_tick(ms++);e.rfm1_audio(out,128);
+let ms=1;const white=[0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26];
+const btn=n=>1<<mem[panel+115352+n];
+const press=(n,hold=false)=>{dv.setUint32(panel+4,btn(n),true);e.rfm1_tick(ms++);if(hold){ms+=460;e.rfm1_tick(ms++);}dv.setUint32(panel+4,0,true);e.rfm1_tick(ms++);e.rfm1_frame();};
+const enc=(i,delta)=>{dv.setInt32(panel+16+4*mem[panel+115366+i],delta,true);e.rfm1_tick(ms++);e.rfm1_frame();};
+const setkeys=bits=>{dv.setUint32(panel,bits,true);e.rfm1_tick(ms++);};
+const keypress=k=>{mem[panel+48+k]=110;setkeys(1<<k);setkeys(0);};
+function render(blocks=80){
+ let peak=0;let side=0;for(let j=0;j<blocks;j++){e.rfm1_audio(out,128);ms+=3;e.rfm1_tick(ms);if(j%20===0)e.rfm1_frame();const a=new Int16Array(e.memory.buffer,out,256);for(let n=0;n<256;n+=2){peak=Math.max(peak,Math.abs(a[n]),Math.abs(a[n+1]));side+=Math.abs(a[n]-a[n+1]);}}
+ assert(peak<=24500);return [peak,side];
 }
-press(2);assert.equal(str(e.rfm1_label(3)),'ATTACK');
-press(3);assert.equal(str(e.rfm1_label(3)),'SHAPE');
-press(3);assert.equal(str(e.rfm1_label(6)),'DEPTH');
-press(0);assert.equal(str(e.rfm1_label(3)),'TIME');press(0);assert.equal(str(e.rfm1_label(3)),'HEADS');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');
-const before=e.rfm1_flash_dirty();press(7);assert.equal(e.rfm1_flash_dirty(),before+1);
-dv.setInt32(panel+16+2*4,5,true);e.rfm1_tick(ms++);e.rfm1_frame();
-assert.equal(dv.getInt32(panel+16+2*4,true),0);
+assert.equal(str(e.rfm1_label(22)),'DUB');
+let side=0;
+for (let b=0;b<8;b++){
+ press(6,true);keypress(white[b]);assert.equal(render(2)[0],0,'family select must be silent');
+ for(let n=0;n<6;n++){
+  press(6,true);const k=white[n+8];mem[panel+48+k]=110;setkeys(1<<k);
+  const [pk,st]=render(92);side+=st;assert(pk>100,'silent FX '+b+':'+n);
+  console.log('SFX',b,n,pk);setkeys(0);
+ }
+}
+press(6,true);press(11);assert.equal(str(e.rfm1_label(22)),'F');assert.equal(str(e.rfm1_label(38)),'F#');
+for(let b=0;b<3;b++){
+ if(b)enc(0,1);
+ for(let n=0;n<6;n++){
+  press(6,true);if(n)enc(1,1);mem[panel+48+7]=110;setkeys(1<<7);
+  const [pk,st]=render(180);side+=st;assert(pk>100,'silent synth '+b+':'+n);console.log('SYNTH',b,n,pk);setkeys(0);
+ }
+}
+assert(side>0,'reverb stereo side absent');
+press(6,true);press(8);assert.equal(str(e.rfm1_label(3)),'PATTERN');setkeys((1<<7)|(1<<11)|(1<<14));assert(render(260)[0]>100,'ARP silent');setkeys(0);press(8);press(6,true);assert.equal(render(2)[0],0);
+press(11);assert.equal(str(e.rfm1_label(22)),'DUB');
+press(2);assert.equal(str(e.rfm1_label(3)),'ATTACK');press(2,true);assert.equal(str(e.rfm1_label(3)),'ATTACK');
+press(3);assert.equal(str(e.rfm1_label(3)),'SHAPE');press(3,true);assert.equal(str(e.rfm1_label(3)),'SOURCE');
+press(4,true);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0);assert.equal(str(e.rfm1_label(3)),'TIME');press(0);assert.equal(str(e.rfm1_label(3)),'HEADS');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0,true);assert.equal(str(e.rfm1_label(3)),'BLACK 8');
+const before=e.rfm1_flash_dirty();press(7);assert.equal(e.rfm1_flash_dirty(),before+1);enc(2,5);assert.equal(dv.getInt32(panel+16+6*4,true),0);
 const lcd=new Uint8Array(e.memory.buffer,panel+148,115200);assert(new Set(lcd).size>4,'LCD empty');
 const bmp=Buffer.alloc(15+240*240*3);const header=Buffer.from('P6\n240 240\n255\n');for(let i=0;i<57600;i++){const v=(lcd[2*i]<<8)|lcd[2*i+1];bmp[15+i*3]=((v>>11)&31)*255/31;bmp[16+i*3]=((v>>5)&63)*255/63;bmp[17+i*3]=(v&31)*255/31;}
 fs.writeFileSync('build/rfm1/screen.ppm',Buffer.concat([header,bmp.subarray(15)]));
-const home=mem[panel+115352+6];dv.setUint32(panel+4,1<<home,true);e.rfm1_tick(ms++);e.rfm1_audio(out,128);assert(new Int16Array(e.memory.buffer,out,256).every(x=>x===0),'panic not silent');e.rfm1_free(out);
+press(6,true);assert.equal(render(3)[0],0,'panic not silent');e.rfm1_free(out);
 const x=e.rfm1_alloc(1048576);assert(x>0);e.rfm1_free(x);assert(e.rfm1_alloc(1048576)>0);
-console.log('ABI6, boot, 12 engines, pages, persistence, encoder, screen, panic and allocation PASS.');
+console.log('ABI6, boot, 66 timbres, banks, synth, stereo, ARP, pages, persistence, encoder, screen, panic and allocation PASS.');
