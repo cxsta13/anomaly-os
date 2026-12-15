@@ -1,14 +1,20 @@
-# ANOMALY OS 0.7.0 Vintage — test alpha
+# ANOMALY OS 0.8.0 • versão de teste
 
-Base: MIT H1 v0.4.0 by Jake Handy, d239dbf2133ad75c9c4cc6168c5a1ed64f959977. Retains the 12 selected H1 synth engines and preset algorithms, with names REEL, ORBIT, ATOM, PHANTOM, PLASMA, MUTANT, SPRING, MELTDOWN, PARADOX, VENOM, RELIC, CHROME, plus DUB SIREN, SURGE, ANOMALY. Original approved illustrations indexed to 31 colors at 240x240; short title on entry, momentary knob values, audio-reactive lightweight picture motion.
+15 engines e 117 timbres. Base H1 0.4.0 de Jake Handy (MIT), commit d239dbf2133ad75c9c4cc6168c5a1ed64f959977. Cenas geradas em C em 240 × 240. O pacote antigo de ilustrações fica fora da compilação.
 
-## PC/Mac
-Extract the ZIP and open ANOMALY-0.7.0-gfx.html in Chrome or Edge. Activate audio; use computer keys or MIDI USB. For MIDI, if the browser blocks file://, serve via python3 -m http.server 8000 and open localhost:8000. Same WASM DSP as RemoteFM1.
+## Como testar
 
-## RemoteFM1
-Import anomaly-0.7.0-gfx.rfm1. Software only, ABI-6. Not a hardware flash image. No hardware CPU or memory validation; new artwork uses approx. 865 KB of immutable image data. Fresh settings, no previous state migration.
+- PC ou Mac — abra ANOMALY-0.8.0-gfx.html no Chrome ou Edge, ative o áudio e use as teclas ou MIDI USB. O HTML inicia com os padrões a cada recarga.
+- RemoteFM1 — importe anomaly-0.8.0-gfx.rfm1 (ABI 6).
+- FM1 — imagem experimental anomaly-0.8.0-test.fwsc. Faça backup antes de instalar. Teste em bancada antes do palco. A compilação não valida o painel físico, o USB ou a carga de áudio ao vivo.
 
-## Controls
-ALGORITHM chooses engine; PRESETS chooses patch. SELECT sets BPM on Home and FX. Tap FX to cycle COLOR / MOTION / ECHO / REVERB. HOME exits. K1..K4 edit current controls. COLOR PREAMP/TUBE/FUZZ/FOLD/COMP retained. CRUSH adds BIT, RATE and MIX; TONE while Color is off adjusts original global tone. MOTION CHORUS/PHASER/FLANGER/VIBRATO/TREMOLO/LESLIE with two rotor speeds, SLOW and FAST. ECHO tape/BBD, free/sync, TIME, FEEDBACK, MIX. REVERB spring/plate/hall, decay/damp/mix. No DECAY effect module; ENV ADSR retained. FX stored per engine (GLOBAL/PLAY FX EACH default, ALL optional). Fixed chain; no reordering editor. Delay/reverb are lightweight approximations, with shared-buffer spillover smoothing rather than separate tails. Longest subdivisions are limited to the delay buffer.
-GLO hold: sync options. REC: momentary ANOMALY macro; EDIT+REC: macro settings. SEQ variation; hold larger mutation; HOME+SEQ undo; EDIT+SEQ random configuration. PLAY latch; OCT only octave; Tap ARP for H1, hold 450 ms to toggle Strum (35 ms nominal per note, input order). No recording/capture or motion recording. SAVE long resets patch. HOME long panic.
-Dub starts from MIDI note, ceiling in Hz; at higher MIDI notes than ceiling the MIDI note remains the lower bound. Surge rises while held and impacts/falls on release with independent times. Sounds require listening and refinement.
+## Performance
+
+- ALGORITHM escolhe a engine. PRESETS muda o timbre. HOME volta e, segurado, interrompe as notas. SELECT controla BPM na tela inicial e nos efeitos.
+- SAVE passa a TAP. Marque de dois a cinco toques, de 40 a 240 BPM. O núcleo prioriza MIDI Clock quando recebe F8.
+- ARP alterna ARP e STRUM. Use OFF, UP, DOWN, ALT ou RANDOM. SPEED vai de 2 a 250 ms conforme a resolução do host. VEL cria uma rampa de velocidade. HUMAN varia tempo e intensidade. Janela inicial de 18 ms. Só um dos modos toca por vez.
+- LFO alterna LFO 1, LFO 2 e MATRIX. EDIT + LFO na página do oscilador troca livre e sincronizado. Na matriz selecione o slot com K4, a fonte com K1, o destino com K2 e o valor bipolar com K3. Os quatro slots são globais e recebem os LFOs antes do controle DEPTH. Cada engine tem seus próprios dois LFOs.
+- SEQ varia exclusivamente os quatro knobs. Segure para valores extremos. HOME + SEQ desfaz. EDIT + SEQ configura a intensidade. PLAY segura notas. REC aplica a macro configurada em EDIT + REC. GLO longo abre SYNC.
+- FX percorre COLOR, MOTION, ECHO e REVERB. MOTION inclui CRUSH (BIT, RATE, MIX) e LESLIE (SLOW, FAST). TAPE tem inércia e leve flutuação. BBD filtra desde o primeiro eco. Compartilham buffer e a duração máxima depende da memória.
+- ANOMALY mantém oito algoritmos. CHAOS modula afinação, velocidade e mutação harmônica.
+- SURGE separa as subidas LIFTOFF e VERTIGO, a descida GRAVITY, o impacto AFTERSHOCK, o crash STARDUST, o reverso VACUUM e SUB DROP. Só SUPERNOVA dispara impacto ao soltar. K3 regula o impacto nesse preset.

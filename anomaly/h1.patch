@@ -1,13 +1,13 @@
 diff --git a/core/art.c b/core/art.c
 new file mode 100644
-index 0000000..7962f57
+index 0000000..ea891aa
 --- /dev/null
 +++ b/core/art.c
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,351 @@
 +/* Indexed illustration assets, palette and cheap per-row modulation, no audio allocations. */
 +#include "art.h"
 +#include "dsp.h"
-+#include "art_data.h"
++
 +static uint16_t rgb565(int r,int g,int b,f32 k) {
 +    return (uint16_t)(((int)(r*k*31.0f/255.0f+.5f)<<11) |
 +                     ((int)(g*k*63.0f/255.0f+.5f)<<5) |
@@ -16,9 +16,11 @@ index 0000000..7962f57
 +void art_palette(uint16_t *pal,int inst,f32 bright,f32 dim) {
 +    int j;
 +    pal[0]=0;
-+    if(inst==INST_DUB) {
++    {
 +        /* Vintage copper -> burnt orange -> ochre -> ivory ink ramp. */
-+        static const uint8_t stops[5][3]={{0,0,0},{92,24,18},{185,72,38},{235,163,60},{255,239,191}};
++        static const uint8_t ink[15][3]={{241,145,48},{65,212,195},{238,111,41},{184,88,162},{169,83,238},{229,183,34},{249,165,65},{255,110,41},{224,163,102},{171,200,89},{205,129,55},{151,179,210},{235,145,57},{237,98,46},{168,194,58}};
++        int r0=ink[inst][0],g0=ink[inst][1],b0=ink[inst][2];
++        const uint8_t stops[5][3]={{0,0,0},{r0/3,g0/5,b0/4},{3*r0/4,g0/2,b0/2},{r0,g0,b0},{255,239,199}};
 +        for(j=1;j<256;j++){
 +            int q=j*4, i=q>>8, t=q&255;
 +            int r=(stops[i][0]*(256-t)+stops[i+1][0]*t)>>8;
@@ -28,40 +30,7 @@ index 0000000..7962f57
 +        }
 +        return;
 +    }
-+    for(j=0;j<31;j++) pal[j+1]=rgb565(art_pal[inst][j][0],art_pal[inst][j][1],art_pal[inst][j][2],bright*dim);
-+    for(j=32;j<256;j++)pal[j]=rgb565(255,231,189,bright*(j-32)/223.0f);
 +}
-+void art_composite(const Vis *v,int inst,int animated,int hud_mask,int name_visible) {
-+    int x,y,dx,dy=0,shake=0;
-+    f32 amp=sat(v->level*3.0f), phase=(f32)((int)(v->t*12.0f))/12.0f;
-+    const uint8_t *pixels=art_pixels[inst];
-+    if(animated){
-+        if(inst==13)dy=-(int)(amp*5);
-+        if(inst==14||inst==3||inst==1)dy=(int)(2.5f*tsin(phase*.6f)*(0.4f+amp));
-+        if(inst==6)dy=(int)(3.0f*tsin(phase*(.9f+v->k[1]))*amp);
-+        if(inst==12)shake=(int)(2*tsin(phase*3)*amp);
-+    }
-+    for(y=0;y<240;y++){
-+        int sy=y-dy;
-+        dx=shake;
-+        if(animated){
-+            f32 a=amp;
-+            if(inst==5||inst==9||inst==11)dx+=(int)((1.0f+3*a)*tsin(phase*.9f+y*.012f));
-+            if(inst==4||inst==14||inst==7||inst==13)dx+=(int)((1.0f+2*a)*tsin(phase*1.3f+y*.022f))*(y>100);
-+            if(inst==8)dx+=(int)(a*3*tsin(phase*2.5f+y*.04f));
-+            if(inst==1||inst==2||inst==10)dx+=(int)(a*2*tsin(phase*.6f+y*.008f));
-+        }
-+        uint8_t *row=g_fb+y*240;
-+        for(x=0;x<240;x++){
-+            int overlay=row[x],sx=x-dx;
-+            if(overlay){row[x]=(uint8_t)(32+overlay*223/255);continue;}
-+            if((y<41 && (hud_mask&(1<<(x/60)))) || (name_visible && y>88&&y<153)) {row[x]=0;continue;}
-+            row[x]=(sy>=0&&sy<240&&sx>=0&&sx<240)?pixels[sy*240+sx]+1:0;
-+        }
-+        if((y&15)==0)G_POLL();
-+    }
-+}
-+
 +/* ANOMALY GFX v1 -- DUB: an original comic-book sound-system scene.
 + * The entire picture is rendered using native anti-aliased H1 primitives.
 + * No picture bitmap, no extra framebuffer, no audio-thread work.
@@ -204,107 +173,203 @@ index 0000000..7962f57
 +    g_mode(G_MAX);g_dim(1.0f);
 +}
 +
-+/* Hand-positioned moving details in the 240px instrument coordinate system.
-+   Render under the labels; no additional frame buffers. */
-+static void glint(f32 x,f32 y,f32 r,f32 a){
-+    g_line(x-r,y,x+r,y,1.2f,a);
-+    g_line(x,y-r*1.55f,x,y+r*1.55f,1.3f,a);
-+    g_disc(x,y,r*.41f,a);
++/* All coordinates are native 240px. No image buffers beyond H1's framebuffer. */
++static void oval(f32 x,f32 y,f32 r,f32 h,f32 a){
++    g_ellipse(x,y,r,h,0,a);g_ellipse(x,y,r,h,2,.09f);g_ellipse(x,y,r-2,h-2,1,.79f);
 +}
-+void art_detail(const Vis *v,int n){
-+    f32 t=v->t,a=sat(v->level*3),p=.5f+.5f*tsin(t*.7f),x,y,u;
-+    int i;
-+    g_mode(G_MAX);
++static void gem(f32 x,f32 y,f32 r,f32 a){
++    g_disc(x,y,r,.06f);g_disc(x,y,r-1.5f,a*.55f);g_disc(x-r*.16f,y-r*.19f,r*.76f,a);
++    g_disc(x-r*.4f,y-r*.45f,r*.2f,.98f);
++}
++static void eye(f32 x,f32 y,f32 r,f32 t,f32 a){
++    oval(x,y,r,.63f*r,.53f);oval(x,y,r*.87f,r*.48f,.96f);
++    x+=r*.16f*tsin(t*.21f);
++    g_disc(x,y,.39f*r,.17f);g_ring(x,y,.28f*r,.15f*r,.63f);
++    for(int j=0;j<24;j++){f32 u=j/24.f;g_disc(x+.29f*r*tsin(u),y+.29f*r*tsin(u+.25f),.85f,.25f);}
++    g_disc(x,y,r*(.15f+.08f*a),.02f);g_disc(x-r*.09f,y-r*.13f,r*.075f,1);
++}
++static void box(f32 x,f32 y,f32 w,f32 h,f32 a){
++    g_rect(x,y,w,h,.07f);g_rect(x+2,y+2,w-4,h-4,.77f);g_rect(x+4,y+4,w-8,h-8,a);
++}
++static void orbit(f32 k,f32 t,f32 r,f32 h,int front){
++    f32 c=tsin(k+.25f),s=tsin(k),p[66];
++    for(int i=0;i<=32;i++){
++        f32 u=i/64.f+(front?0:.5f),x=r*tsin(u+.25f),y=h*tsin(u);
++        p[i*2]=120+c*x-s*y;p[i*2+1]=120+s*x+c*y;
++    }
++    g_poly(p,33,0,6,.08f);g_poly(p,33,0,3,.79f);g_poly(p,33,0,1,.98f);
++    f32 x=r*tsin(t+.25f),y=h*tsin(t);
++    if((y>=0)==front)gem(120+c*x-s*y,120+s*x+c*y,7,.9f);
++}
++static void scene(int n,f32 t,f32 a){
++    f32 x,y,u,p=tsin(t*.42f),q=tsin(.31f*t+.25f);
++    int i,j;
++    g_mode(G_PAINT);
 +    switch(n){
-+    case 0: /* tape reels */
++    case 0:
++        box(29,74,182,124,.36f);box(43,139,154,46,.18f);
 +        for(i=0;i<2;i++){
-+            x=i?168:72; y=82;
-+            for(int j=0;j<3;j++){
-+                u=t*.28f+j/3.f;
-+                g_arc(x,y,39,u,u+.09f,2,.57f+.4f*a);
-+                g_disc(x+26*tsin(u+.25f),y+26*tsin(u),1.65f,.87f);
-+            }
-+        }break;
-+    case 1: /* satellite follows the tilted ring */
-+        for(i=0;i<6;i++){
-+            u=t*.19f-.009f*i;x=111*tsin(u+.25f);y=29*tsin(u);
-+            if(y>0||absf(x)>75)g_disc(120+.91f*x+.41f*y,116-.41f*x+.91f*y,4-.55f*i,.94f-.10f*i);
-+        }break;
-+    case 2:
-+        for(i=0;i<3;i++){
-+            f32 k=.055f+i/6.f,c=tsin(k+.25f),s=tsin(k);
-+            u=t*(.33f+i*.09f)+i*.2f;x=108*tsin(u+.25f);y=37*tsin(u);
-+            if(y>0||absf(x)>55)glint(120+x*c-y*s,118+y*c+x*s,3+2*a,.98f);
-+        }break;
-+    case 3: /* ember and curling smoke */
-+        glint(65,145,2+2*p+2*a,.65f+.32f*p);
-+        for(i=0;i<5;i++){u=fractf(t*.42f+i*.2f);g_arc(55+10*tsin(u),142-90*u,4+11*u,.12f+u,.48f+u,1.6f,.8f*(1-u));}break;
-+    case 4:
-+        for(i=0;i<5;i++){
-+            f32 k=i*.2f+.04f*tsin(t*.7f+i*.34f);
-+            x=120;y=96;
-+            for(int j=1;j<=6;j++){
-+                u=k+.028f*tsin((int)(t*9)*.31f+j*.37f+i*.21f);
-+                f32 xx=120+j*11*tsin(u+.25f),yy=96+j*11*tsin(u);
-+                g_line(x,y,xx,yy,1+a,.48f+.47f*a);x=xx;y=yy;
-+            }
-+        }break;
-+    case 5:glint(126+7*tsin(.3f*t),110+4*p,3+a*3,.96f);
-+        for(i=0;i<4;i++){u=fractf(t*.38f+i*.25f);g_arc(24+9*tsin(u),147-116*u,1+4*u,0,.98f,1,.7f*(1-u));}break;
-+    case 6:
-+        glint(146+4*tsin(t*.4f),49,3+3*a,.92f);
-+        for(i=0;i<4;i++)g_arc(111,88+i*28,50,.28f,.36f,2,.39f+.5f*fractf(t*.9f-i*.25f));
++            x=i?166:74;gem(x,86,46,.76f);g_ring(x,86,39,3,.17f);
++            for(j=0;j<5;j++){u=j*.2f+t*.23f;g_disc(x+23*tsin(u),86+23*tsin(u+.25f),10,.09f);}
++            gem(x,86,9,.48f);box(x-20,148,40,26,.93f);g_line(x,170,x-10+17*a,152,2,.15f);
++        }
++        for(i=0;i<3;i++)gem(120,147+i*13,6,i==1?.95f:.55f);
 +        break;
-+    case 7: /* falling sparks */
-+        for(i=0;i<13;i++){
-+            u=fractf(t*(.7f+.04f*i)+i*.37f); x=92+(i-6)*u*12;y=145+u*u*85;
-+            g_line(x,y,x+u*(i-6)*.6f,y+5*u+4*a,1.6f,.95f-u*.55f);
-+        }break;
-+    case 8:
-+        u=t*.37f;g_line(204,91,204+13*tsin(.65f+.18f*a+.04f*tsin(u)),80,1.6f,.86f);
-+        glint(103,91,2+2*p,.9f);glint(137,91,4-2*p,.94f);break;
-+    case 9:
-+        for(i=0;i<3;i++){u=fractf(t*.53f+i*.34f);g_disc(119+tsin(u)*2,199+35*u*u,4-2*u,.85f*(1-u));}
-+        glint(169,105,2+3*p,.88f);break;
-+    case 10:
-+        for(i=0;i<2;i++){x=i?164:76;g_arc(x,86,12,.1f,.39f,1.4f,.28f+.65f*a);g_disc(x,89,1+2*a,.55f+.45f*p);}
-+        glint(120,39,3+4*p,.9f);break;
-+    case 11:
-+        u=fractf(t*.42f);glint(70+92*u,51+10*tsin(u),6*(1-absf(u*2-1)),.97f);
-+        glint(170,137+21*p,2+2*a,.82f);break;
-+    case 13:
-+        for(i=0;i<14;i++){
-+            u=fractf(t*.8f+i*.39f);x=15+((i*71)%209);y=10+212*u;
-+            if(absf(x-120)>55)g_line(x,y,x,y+3+13*a,1,.7f*(1-u));
++    case 1:
++        orbit(-.098f,t*.16f,109,36,0);
++        g_disc(120,120,72,.19f);
++        for(i=-69;i<=69;i++){
++            f32 w=sqrtfx(4900-i*i);
++            for(j=-(int)w;j<=w;j++){
++                f32 z=i+.36f*j+6*tsin(j*.018f+t*.044f)+3*tsin((i-j)*.031f+t*.05f);
++                f32 light=sat(.62f-.004f*(i+j)+.18f*tsin(z*.08f)+.07f*tsin(z*.22f));
++                g_fb[(120+i)*240+120+j]=(uint8_t)(225*light);
++            }
++            if(!(i&15))G_POLL();
 +        }
-+        glint(117,172+5*p,6+4*a,.93f);break;
-+    case 14:
++        g_arc(120,120,71,.42f,.81f,2,.91f);
++        orbit(-.098f,t*.16f,109,36,1);break;
++    case 2:
++        for(i=0;i<3;i++)orbit(.25f+i/6.f,t*(.24f+.046f*i)+i*.33f,101,37,0);
++        for(i=0;i<6;i++)gem(120+28*tsin(i/6.f),120+28*tsin(i/6.f+.25f),21,.47f+.08f*(i%3));
++        gem(120,120,24+a*6,.85f);
++        for(i=0;i<3;i++)orbit(.25f+i/6.f,t*(.24f+.046f*i)+i*.33f,101,37,1);
++        break;
++    case 3:{
++        g_disc(163,78,54,.95f);g_disc(145,62,56,0);
++        oval(120,183,94,34,.28f);g_rect(20,202,200,21,0);
++        f32 face[]={67,83,161,94,117,194};g_fill(face,3,.94f);
++        for(i=-1;i<=1;i+=2){
++            f32 collar[]={118,205,119+62*i,148,119+36*i,151};g_fill(collar,3,.59f);
++            g_ellipse(107+15*i,110+i*3,8,15+2*a,0,.02f);
++        }
++        f32 hat[]={72,77,91,31,146,38,177,93};
++        comic_quad(hat,.38f,.72f);g_mode(G_PAINT);
++        g_line(84,62,166,78,13,.1f);g_line(54,78,190,104,16,.49f);g_line(49,72,194,98,2,.84f);
++        g_line(105,138,69,130,5,.16f);g_disc(68,130,3,1);
++        for(i=0;i<22;i++){u=i/22.f;g_disc(67-u*27+8*tsin(t*.4f-u*1.4f),126-u*66,1+2*u,.9f-.65f*u);}
++        break;}
++    case 4:
++        oval(120,96,75,75,.11f);box(112,96,16,78,.36f);
 +        for(i=0;i<8;i++){
-+            u=fractf(t*.47f+.125f*i);
-+            if(u<.5f)g_disc(120+98*tsin(u+.25f),119+12*tsin(u),2+1.5f*a,.95f);
++            x=120;y=96;
++            for(j=1;j<=9;j++){
++                u=i*.125f+.04f*tsin(t*.43f+i*.24f)+.016f*tsin((int)(t*11)*.31f+j*.37f+i*.21f);
++                f32 xx=120+8*j*tsin(u+.25f),yy=96+8*j*tsin(u);
++                g_line(x,y,xx,yy,3+a,.47f);g_line(x,y,xx,yy,1,.96f);x=xx;y=yy;
++            }
 +        }
-+        for(i=0;i<3;i++){u=fractf(t*.73f+i/3.f);g_arc(120,135+u*58,4+12*u,.06f,.43f,1.3f,.87f-.45f*u);}
++        gem(120,96,14+a*6,.74f);
++        comic_quad((f32[]){75,164,165,164,194,208,46,208},.26f,.73f);g_mode(G_PAINT);
++        oval(120,165,46,10,.19f);for(i=0;i<2;i++)gem(88+64*i,195,9,.63f);
++        break;
++    case 5:
++        for(i=0;i<9;i++){
++            u=i/9.f+.02f*p;x=120+(88+9*p)*tsin(u);y=120+78*tsin(u+.25f);
++            g_line(120,120,x,y,12,.43f);g_line(120,117,x,y-3,3,.84f);gem(x,y,i%3?10:22,.76f);
++        }
++        oval(120,120,73,52+5*p,.38f);eye(120,116,61,t,a);break;
++    case 6:
++        for(i=5;i>=0;i--){
++            x=137-i*7+q*i;y=79+i*(22-6*a+1.5f*p);
++            g_ellipse(x,y,37,12,15,.23f);g_ellipse(x,y,37,12,10,.61f);g_ellipse(x,y-2,37,12,3,.91f);
++        }
++        eye(137,68,55,t,a);break;
++    case 7:
++        box(97,24,57,62,.28f);box(91,20,69,12,.54f);box(44,63,142,118,.39f);
++        for(i=0;i<6;i++)g_line(49,75+17*i,181,75+17*i,2,.18f);
++        g_arc(110,115,44,.5f,1,16,.8f);
++        for(i=0;i<=8;i++){u=.5f+i/16.f;g_line(110+35*tsin(u+.25f),115+35*tsin(u),110+53*tsin(u+.25f),115+53*tsin(u),2,.16f);}
++        g_disc(110,118,36,.54f);g_rect(74,116,72,43,.52f);
++        oval(110,149,33,10,.95f);oval(119,205,49,10,.55f);oval(118,204,31,5,.9f);
++        for(i=0;i<52;i++){x=110+i*.17f+3*tsin(i*.02f-t);g_disc(x,151+i,7+4*a,.76f);g_disc(x+3,151+i,2,.99f);}
++        for(i=0;i<9;i++){u=fractf(i*.31f+t*.76f);g_disc(117+(i-4)*12*u,203-19*tsin(.5f*u),2,1-u*.7f);}break;
++    case 8:
++        oval(118,34,29,24,.36f);box(33,30,171,181,.43f);box(42,42,124,157,.14f);
++        gem(184,80,14,.8f);g_line(184,80,178+12*a,71,2,.09f);
++        for(i=0;i<11;i++)g_line(177,112+i*6,191,112+i*6,2,.1f);
++        oval(105,145,31,40,.75f);
++        for(i=-1;i<=1;i+=2){
++            f32 ear[]={105+i*27,91,105+i*30,58,105+i*4,82};g_fill(ear,3,i<0?.82f:.32f);
++        }
++        oval(105,97,31,25,.77f);g_rect(105,75,24,43,.24f);
++        for(i=-1;i<=1;i+=2){
++            g_ellipse(105+i*13,94,7,5+i*2*p,0,i<0?.08f:.95f);
++            for(j=0;j<3;j++)g_line(105+i*13,105,105+i*39,98+7*j,1,.91f);
++            g_line(105+i*7,129,105+i*9,174,4,.95f);
++        }
++        for(i=0;i<5;i++)g_arc(104,127+7*i,18,.02f,.22f,2,.98f);
++        g_disc(105,105,4,.08f);break;
++    case 9:
++        box(91,32,54,61,.34f);box(97,26,42,24,.7f);box(58,81,124,108,.28f);
++        box(79,112,83,54,.86f);g_disc(120,137,15,.19f);g_rect(112,143,16,11,.19f);
++        for(i=-1;i<=1;i+=2)g_disc(120+6*i,136,4,.96f);
++        for(i=0;i<=112;i++){
++            u=i/112.f;x=119-88*tsin(1.35f*u)+4*q;y=194-140*u+24*tsin(u*2.7f+.25f);
++            g_disc(x,y,12,.06f);g_disc(x,y,10,.58f);g_disc(x,y-4,5,.72f);
++            if(i%2==0)g_disc(x,y-2,1.5f,.23f);
++        }
++        oval(x,y,18,12,.72f);g_disc(x+6,y-3,4,.08f);g_line(x+13,y+3,x+26,y+4*p,2,.9f);break;
++    case 10:case 11:
++        oval(120,116,76,93,n==10?.45f:.65f);
++        for(i=-1;i<=1;i+=2){
++            gem(120+i*76,109,16,.52f);oval(120+i*34,104,24,10,.03f);
++            g_disc(120+i*34+3*p,105,4+3*a,.94f);
++            g_line(120+i*12,90,120+i*55,72,8,.18f);
++            g_line(120+i*13,95,120+i*52,79,3,.96f);
++            g_line(120+i*62,127,120+i*29,161,5,.28f);
++        }
++        gem(120,52,17,.73f);g_line(120,70,120,137,7,.23f);g_line(116,70,116,134,3,.91f);
++        oval(120,163,26,6,.14f);
++        if(n==11)for(i=0;i<5;i++){y=182+27*tsin(t*.3f+i*.31f)+10*a;x=140+9*i;g_line(x,130,x,y,8,.69f);gem(x,y,6,.86f);}
++        else for(i=0;i<4;i++)g_arc(120,113,65+i*3,.64f,.86f,1,.93f);break;
++    case 13:
++        y=0-9*a+3*p;g_origin(0,y);
++        for(i=-1;i<=1;i+=2){
++            f32 fin[]={120+14*i,114,120+i*52,167,120+i*49,127,120+i*20,94};
++            comic_quad(fin,.51f,.86f);g_mode(G_PAINT);
++        }
++        oval(120,91,26,66,.7f);gem(120,83,18,.32f);box(100,141,40,14,.32f);
++        for(i=0;i<8;i++){x=104+4*i;g_line(x,157,x+5*tsin(t*2+i*.2f),178+26*a+10*tsin(i*.31f+t*2),5,.58f+.04f*i);}
++        g_origin(0,0);break;
++    default:
++        y=101+6*p;
++        for(i=0;i<12;i++){u=fractf(t*.7f+i/12.f);g_ellipse(120+7*tsin(t+u),y+27+70*u,16+25*u,5+8*u,2,.91f-.65f*u);}
++        oval(120,y-9,44,34,.38f);eye(120,y-17,20,t,a);oval(120,y+9,98,23,.51f);
++        for(i=0;i<11;i++){u=fractf(t*.45f+i/11.f);gem(38+164*u,y+11+6*tsin(u*.5f),6,.61f+.35f*a);}
 +        break;
 +    }
 +}
-+
++void art_scene(const Vis *v,int n,int animated,f32 dim){
++    if(n==INST_DUB){art_dub_draw(v,animated,dim);return;}
++    scene(n,animated?v->t:0,animated?sat(v->level*4):0);
++    /* Ink screen and title fade, limited to the illustration. */
++    for(int y=0;y<240;y++){
++        uint8_t *row=g_fb+y*240;
++        for(int x=0;x<240;x++){
++            int ink=row[x];
++            if(ink>55 && ink<211 && !(y%3) && !((x+(y&1))%4))ink=ink*5/8;
++            row[x]=(uint8_t)(ink*dim);
++        }
++        if(!(y&15))G_POLL();
++    }
++    g_mode(G_MAX);
++}
 diff --git a/core/art.h b/core/art.h
 new file mode 100644
-index 0000000..a0fc39e
+index 0000000..0d13750
 --- /dev/null
 +++ b/core/art.h
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,4 @@
 +#pragma once
 +#include "internal.h"
 +void art_palette(uint16_t *pal, int inst, f32 bright, f32 dim);
-+void art_composite(const Vis *vis,int inst,int animated,int hud_mask,int name_visible);
-+void art_dub_draw(const Vis *vis,int animated,f32 dim);
-+void art_detail(const Vis *v,int n);
++void art_scene(const Vis *v,int inst,int animated,f32 dim);
 diff --git a/core/fx.c b/core/fx.c
-index bccd826..c3a49ae 100644
+index bccd826..872a15f 100644
 --- a/core/fx.c
 +++ b/core/fx.c
-@@ -24,6 +24,91 @@ static f32 comb_f[2][NCOMB];
+@@ -24,6 +24,90 @@ static f32 comb_f[2][NCOMB];
  static f32 tone_s[2][2], tone_k = 1.0f;
  static int tone_mode;
  static f32 SRf = 44100.0f;
@@ -315,16 +380,15 @@ index bccd826..c3a49ae 100644
 +static int crush_wait;
 +static int previous_inst=-1;
 +static f32 spill=0, previous_tgt, previous_fb, previous_wet, previous_room;
-+static void rack_pre(f32 *l,f32 *r,f32 bpm){
-+    const uint8_t (*q)[4]=st.rack[st.inst];
++static void rack_pre(f32 *l,f32 *r,f32 bpm,const uint8_t q[4][4]){
 +    int color=q[0][0],motion=q[1][0],j,c;
 +    f32 drive=q[0][1]*0.01f, ct=q[0][2]*0.01f,cm=q[0][3]*0.01f;
 +    f32 rate=0.07f*exp2fx(q[1][1]*0.075f),depth=q[1][2]*0.01f;
 +    if(q[1][3])rate=bpm/60.0f*exp2fx((f32)(q[1][1]/17)-3);
 +    if(!color&&!motion)return;
-+    int bits=2+iclamp(q[0][1]*14/100,0,14), period=1+(100-iclamp(q[0][2],0,100))*63/100;
++    int bits=2+iclamp(q[1][1]*14/100,0,14), period=1+(100-iclamp(q[1][2],0,100))*63/100;
 +    f32 scale=(f32)(1u<<(bits-1)), inv=1.0f/scale;
-+    if(color!=6)crush_wait=0;
++    if(motion!=7)crush_wait=0;
 +    if(motion==6){
 +        /* Horn and drum motors have separate inertia. Sync tracks beat fractions. */
 +        int fast=q[1][1]>=50;
@@ -340,13 +404,7 @@ index bccd826..c3a49ae 100644
 +        if(motion)motion_ph=fractf(motion_ph+rate/SRf);
 +        for(c=0;c<2;c++){
 +            f32 x=*ch[c],y=x,a;
-+            if(color==6){
-+                if(crush_wait==0){
-+                    int n=ifloor(clampf(x,-1.f,1.f)*scale+.5f);
-+                    crushed[c]=iclamp(n,-(int)scale,(int)scale-1)*inv;
-+                }
-+                x+=cm*(crushed[c]-x);
-+            }else if(color){
++            if(color){
 +                a=x*(1+drive*9);
 +                switch(color){
 +                case 1:y=softclip(a);break;
@@ -357,7 +415,13 @@ index bccd826..c3a49ae 100644
 +                }
 +                color_lp[c]+=(y-color_lp[c])*(0.025f+0.9f*ct);x+=cm*(color_lp[c]-x);
 +            }
-+            if(motion){
++            if(motion==7){
++                if(crush_wait==0){
++                    int n=ifloor(clampf(x,-1.f,1.f)*scale+.5f);
++                    crushed[c]=iclamp(n,-(int)scale,(int)scale-1)*inv;
++                }
++                x+=q[1][3]*.01f*(crushed[c]-x);
++            }else if(motion){
 +                f32 wave=tsin(motion_ph+c*0.25f);
 +                if(motion==6){
 +                    /* Stereo cabinet: crossover near 800 Hz, moving horn path and slower drum. */
@@ -388,7 +452,7 @@ index bccd826..c3a49ae 100644
 +            }
 +            *ch[c]=x;
 +        }
-+        if(color==6 && --crush_wait<0)crush_wait=period-1;
++        if(motion==7 && --crush_wait<0)crush_wait=period-1;
 +        motion_w++;
 +    }
 +}
@@ -396,16 +460,23 @@ index bccd826..c3a49ae 100644
  
  void fx_init(f32 sr)
  {
-@@ -63,6 +148,8 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -63,6 +147,15 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
      f32 x, send, fb, tgt, wet, room, t;
      int n, c, i;
  
-+    const uint8_t (*rack)[4]=st.rack[st.inst];
-+    rack_pre(l,r,bpm);
++    uint8_t rack[4][4];
++    for(int j=0;j<16;j++)rack[j/4][j%4]=st.rack[st.inst][j/4][j%4];
++    static const int dest[]={1,5,9,10,11,15};
++    for(int j=0;j<6;j++){
++        uint8_t *v=&rack[dest[j]/4][dest[j]%4];
++        *v=iclamp(*v+fxmods[j]*100,0,100);
++    }
++    if(rack[1][0]==7)rack[1][3]=st.mix7[st.inst];
++    rack_pre(l,r,bpm,rack);
      /* TONE */
      t = (f32)ip->fx[3] * 0.01f;
      if (t < 0.47f) {
-@@ -93,12 +180,17 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -93,23 +186,46 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
              tone_s[c][0] = tone_s[c][1] = (c ? r[CTRL - 1] : l[CTRL - 1]);
  
      /* ECHO */
@@ -429,9 +500,11 @@ index bccd826..c3a49ae 100644
      if (tgt < 24.0f)
          tgt = 24.0f;
      for (n = 0; n < CTRL; n += 2) {
-@@ -107,9 +199,22 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+         f32 in, tl, tr, w;
+         send_s += (send - send_s) * 0.02f;
          fb_s += (fb - fb_s) * 0.02f;
-         echo_t += (tgt - echo_t) * 0.0012f;
+-        echo_t += (tgt - echo_t) * 0.0012f;
++        echo_t += (tgt - echo_t) * (et==1?.00042f:.0035f);
          in = (l[n] + r[n] + l[n + 1] + r[n + 1]) * 0.25f * send_s;
 -        tl = echo_read(echo_t);
 -        tr = echo_read(echo_t * 2.0f);
@@ -439,7 +512,7 @@ index bccd826..c3a49ae 100644
 +        if(et==1){
 +            /* Fixed path perturbation (under 0.1 ms at 44.1 kHz), independent of delay time. */
 +            echo_wow=fractf(echo_wow+.43f/SRf*2);
-+            t=echo_t+1.65f*tsin(echo_wow)+.10f*tsin(echo_wow*13.f);
++            t=echo_t+1.05f*tsin(echo_wow)+.10f*tsin(echo_wow*13.f);
 +        }
 +        else t=echo_t;
 +        tl = echo_read(minf(t,32600.0f));
@@ -449,13 +522,18 @@ index bccd826..c3a49ae 100644
 +            tape_low+=.018f*(tl-tape_low);
 +            echo_lp+=.58f*((tl-tape_low)*fb_s-echo_lp);
 +        }else{
-+            tr=echo_read(minf(t*2.f,32600.f));
-+            echo_lp+=(tr*fb_s-echo_lp)*.15f;
++            static f32 bucket, dark;
++            f32 cutoff=.49f-.30f*k;
++            bucket+=cutoff*(tl-bucket);
++            dark+=cutoff*(bucket-dark);
++            f32 grain=ifloor(softclip(dark*1.55f)*2048+.5f)/2048;
++            tl=tr=.74f*grain;
++            echo_lp+=.36f*(tl*fb_s-echo_lp);
 +        }
          w = softclip(in + echo_lp) * 32767.0f;
          echo_buf[echo_w & (ECHO_N - 1u)] = (int16_t)w;
          echo_w++;
-@@ -121,34 +226,41 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -121,34 +237,41 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
          echo_or = tr;
      }
  
@@ -507,16 +585,16 @@ index bccd826..c3a49ae 100644
                  if (++k >= ap_n[c][i]) k = 0;
                  ap_i[c][i] = k;
 diff --git a/core/h1.c b/core/h1.c
-index 572802b..339f305 100644
+index 572802b..a682203 100644
 --- a/core/h1.c
 +++ b/core/h1.c
-@@ -14,6 +14,17 @@ static void inst_default(int i)
+@@ -14,18 +14,42 @@ static void inst_default(int i)
  {
      st.ip[i] = insts[i]->def;
      knobs_default(i, -1);
 +    for(int k=0;k<4;k++) st.macro[i][k]=50;
 +    st.macro[i][1]=75; st.macro[i][2]=75;
-+    st.perf[i][2]=18; st.perf[i][3]=65;
++    st.perf[i][2]=90; st.perf[i][3]=100;
 +    for(int k=0;k<4;k++){st.rack[i][k][1]=45;st.rack[i][k][2]=50;st.rack[i][k][3]=k==1?1:50;}
 +    st.rack[i][2][0]=2; /* tape synced */
 +    st.rack[i][2][1]=(uint8_t)(st.ip[i].fx[1]*100/7);
@@ -528,28 +606,66 @@ index 572802b..339f305 100644
      st.ink[i][0] = insts[i]->ink[0];
      st.ink[i][1] = insts[i]->ink[1];
      st.ink[i][2] = insts[i]->ink[2];
-@@ -112,7 +123,7 @@ typedef char v4_is_664_bytes[H1_VERSION_4_SIZE == 664u ? 1 : -1];   /* what the
+ }
+ 
++static void extensions(void){
++    for(int j=0;j<NSLOT;j++){
++        st.lfo2[j][0]=1; st.lfo2[j][1]=32; st.lfo2[j][2]=0; st.lfo2[j][3]=2;
++        st.syncs[j]=0;st.mix7[j]=80;
++        st.perf[j][2]=90;st.perf[j][3]=100;
++        if(st.rack[j][0][0]==6){
++            for(int k=1;k<3;k++)st.rack[j][1][k]=st.rack[j][0][k];
++            st.mix7[j]=st.rack[j][0][3];st.rack[j][1][0]=7;st.rack[j][0][0]=0;
++        }
++    }
++    st.strum[0]=0;st.strum[1]=35;st.strum[2]=100;st.strum[3]=0;
++    for(int j=0;j<4;j++){st.matrix[j][0]=0;st.matrix[j][1]=j+1;st.matrix[j][2]=100;}
++}
+ static void defaults(void)
+ {
+     int i;
+     uint8_t *p = (uint8_t *)&st;
+     for (i = 0; i < (int)sizeof st; i++)
+         p[i] = 0;
+-    st.magic = H1_MAGIC;
++    extensions(); st.magic = H1_MAGIC;
+     st.version = H1_VERSION;
+     st.glo[0] = 112;                             /* tempo */
+     st.glo[2] = 50;                              /* tune: centre */
+@@ -112,7 +136,7 @@ typedef char v4_is_664_bytes[H1_VERSION_4_SIZE == 664u ? 1 : -1];   /* what the
  typedef char v5_is_920_bytes[H1_VERSION_5_SIZE == 920u ? 1 : -1];   /* must not move with the layout */
  typedef char v6_is_1880_bytes[H1_VERSION_6_SIZE == 1880u ? 1 : -1];
  typedef char v8_is_3160_bytes[H1_VERSION_8_SIZE == 3160u ? 1 : -1];
 -typedef char v9_is_3344_bytes[sizeof(H1State) == 3344u ? 1 : -1];
-+typedef char v10_is_3728_bytes[sizeof(H1State) == 3728u ? 1 : -1];
++typedef char v11_is_3840_bytes[sizeof(H1State) == 3840u ? 1 : -1];
  typedef char old_head_is_the_same[offsetof(H1Old, ip) == offsetof(H1State, ip) ? 1 : -1];
  typedef char the_slots_hold_the_instruments[NINST <= NSLOT && NSLOT * NALGO < 255 ? 1 : -1];
  typedef char meta_holds_the_layers[H1_META_N == 6 + 3 * NLAYER ? 1 : -1];
-@@ -171,7 +182,7 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
+@@ -171,9 +195,9 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
      uint8_t *d = (uint8_t *)&st;
      uint32_t magic = 0, was, n;
      int i, j, pg, a, had;
 -    if (!blob)
-+    if (!blob || size != sizeof st)
++    if (!blob || (size != sizeof st && size != 3728u))
          return -1;
-     was = size == sizeof st ? H1_VERSION : size == H1_VERSION_8_SIZE ? 8u : size == H1_VERSION_6_SIZE ? 6u
+-    was = size == sizeof st ? H1_VERSION : size == H1_VERSION_8_SIZE ? 8u : size == H1_VERSION_6_SIZE ? 6u
++    was = size == sizeof st ? H1_VERSION : size==3728u ? 10u : size == H1_VERSION_8_SIZE ? 8u : size == H1_VERSION_6_SIZE ? 6u
          : size == H1_VERSION_5_SIZE ? 5u : size == H1_VERSION_4_SIZE ? 4u : 0u;
-@@ -183,6 +194,10 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
+     if (!was)
+         return -1;
+@@ -181,8 +205,17 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
+         ((uint8_t *)&magic)[n] = b[n];
+     if (magic != H1_MAGIC || b[offsetof(H1State, version)] != was)
          return -1;                               /* (refused: nothing has been touched) */
-     if (was == H1_VERSION) {
-         bytes(d, b, (uint32_t)sizeof st);
+-    if (was == H1_VERSION) {
+-        bytes(d, b, (uint32_t)sizeof st);
++    if (was == H1_VERSION || was==10u) {
++        bytes(d,b,size);
++        if(was==10u)extensions();
++        for(int j=0;j<4;j++){
++            uint8_t *m=st.matrix[j];
++            if(m[0]>6||m[1]>16||m[2]>200){m[0]=0;m[1]=0;m[2]=100;}
++        }
 +        for(int slot=0;slot<NSLOT;slot++){
 +            uint8_t *mode=&st.rack[slot][2][0];
 +            if(*mode>4)*mode=(*mode&1)?1:2;
@@ -557,12 +673,21 @@ index 572802b..339f305 100644
          had = st.ninst < NINST ? st.ninst : NINST;
      } else {
          /* An older state, of fourteen instruments of eight algorithms: each of its tables goes to the start
+@@ -265,7 +298,7 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
+                 uint8_t *v = page_value(pg, j);
+                 *v = (uint8_t)iclamp(*v, page_param(pg, j)->min, page_param(pg, j)->max);
+             }
+-        st.inst = keep;
++        st.rack[i][1][3]&=1;st.mix7[i]=iclamp(st.mix7[i],0,100);st.inst = keep;
+     }
+     song_tidy();
+     eng_init(0);
 diff --git a/core/inst_anomaly.c b/core/inst_anomaly.c
 new file mode 100644
-index 0000000..bca8cb4
+index 0000000..85c7cba
 --- /dev/null
 +++ b/core/inst_anomaly.c
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,150 @@
 +/* ANOMALY: original performance engines, no samples or allocations. */
 +#include "internal.h"
 +#include "dsp.h"
@@ -573,7 +698,7 @@ index 0000000..bca8cb4
 +    for(j=0;j<14;j++) v->s[j]=0;
 +    for(j=0;j<6;j++) v->ph[j]=0;
 +    v->u[0]=rng_next(&eng_rng)|1u;
-+    v->s[0]=mtof((f32)v->note);
++    v->u[1]=rng_next(&eng_rng)|1u; v->s[0]=mtof((f32)v->note);
 +    (void)b;
 +}
 +f32 dub_max(f32 k) { return 100.0f*exp2fx(5.0f*k); }
@@ -608,44 +733,89 @@ index 0000000..bca8cb4
 +    v->ph[0]=ph;v->ph[1]=lfo;v->s[0]=f;
 +}
 +static void surge(Voice *v,const Blk *b,f32 *out,int n) {
-+    f32 rise=time_knob(b->k[0],st.perf[INST_SURGE][0],b->bpm),fall=time_knob(b->k[1],st.perf[INST_SURGE][1],b->bpm);
-+    f32 impact=b->k[2],texture=b->k[3],p=v->s[1],r=v->s[2],lp=v->s[3],low=v->s[4],ph=v->ph[0],ph2=v->ph[1];
-+    f32 base=mtof((f32)v->note);
-+    int j,a=b->algo;
-+    for(j=0;j<n;j++){
-+        f32 z=noise_s(&v->u[0]), amp, f, y, t, crash=0;
-+        if(v->gate) {
-+            p=minf(1.0f,p+b->isr/rise); t=p; amp=0.04f+0.64f*p*p;
-+        } else {
-+            r=minf(1.0f,r+b->isr/fall); t=p*(1.0f-r);
-+            amp=(1.0f-r)*(1.0f-r)*(0.15f+0.6f*p);
-+            crash=impact*exp2fx(-r*17.0f)*(0.35f+0.65f*p);
++    /* 0 lift, 1 endless climb, 2 down, 3 impact, 4 cymbal, 5 reverse, 6 sub, 7 lift+impact */
++    const int a=b->algo, up=a==0||a==1||a==5||a==7;
++    f32 span=time_knob(b->k[0],st.perf[INST_SURGE][0],b->bpm);
++    f32 tail=time_knob(b->k[1],st.perf[INST_SURGE][1],b->bpm);
++    f32 body=b->k[2], air=b->k[3], base=clampf(mtof(v->pitch+b->bend)*.20f,28,108);
++    f32 *s=v->s,*ph=v->ph,h=b->isr;
++    f32 speed=h/(up?span:tail);
++    for(int j=0;j<n;j++){
++        f32 z=noise_s(&v->u[0]), y=0;
++        s[1]=minf(1,s[1]+speed);
++        f32 p=s[1], t=p*p, left=1-p;
++        s[3]+=.09f*(z-s[3]);s[4]+=.54f*(z-s[4]);
++        f32 hiss=z-s[4], mid=s[4]-s[3];
++        if(up){
++            f32 f=base*exp2fx(.3f+4.7f*t);
++            if(a!=1){ph[0]=fractf(ph[0]+f*h);
++            ph[1]=fractf(ph[1]+f*(1.007f+.015f*air)*h);
++            ph[2]=fractf(ph[2]+h*(1+18*t));}
++            s[5]+=(.006f+.65f*t)*(z-s[5]);
++            f32 lift=.45f*(tsin(ph[0])+tsin(ph[1]))+.16f*tsin(ph[2]);
++            if(a==1){
++                lift=0;
++                for(int k=0;k<4;k++){
++                    f32 u=fractf(s[9]+k*.25f),w=tsin(u*.5f);
++                    ph[k]=fractf(ph[k]+base*exp2fx(5*u)*h);
++                    lift+=.54f*w*w*tsin(ph[k]);
++                }
++                s[9]=fractf(s[9]+speed*.5f);
++            }
++            if(a==5)lift=.65f*mid+.35f*tsin(ph[1]);
++            f32 env=(a==5?.025f+.975f*t*t:.09f+.91f*t)*minf(1,p*50);
++            if(a==5)env*=minf(1,left*70);
++            if(!v->gate)s[2]=minf(1,s[2]+h/(a==7?.035f:tail));
++            y=env*(1-s[2])*(1-s[2])*((a==7?.78f:body)*lift+air*(1.2f*s[5]+.45f*t*hiss));
 +        }
-+        lp+=(z-lp)*(0.008f+0.36f*t*t);
-+        low+=(z-low)*0.09f;
-+        f=minf(base*exp2fx(4.2f*t),b->sr*0.20f);
-+        ph=fractf(ph+f*b->isr); ph2=fractf(ph2+f*(1.42f+0.08f*a)*b->isr);
-+        switch(a){
-+        case 0:y=0.9f*(z-lp)*(0.3f+t*0.7f); break;
-+        case 1:y=0.6f*tsin(ph)+0.5f*(z-lp); break;
-+        case 2:y=0.7f*tsin(ph*1.0f+0.16f*tsin(ph2))+0.6f*lp; break;
-+        case 3:y=0.7f*tsin(ph+0.7f*tsin(ph2))+0.5f*z; break;
-+        case 4:y=0.7f*tsin(ph)+0.4f*tsin(ph2);break;
-+        case 5:y=0.7f*tsin(ph)+0.5f*low;break;
-+        case 6:y=0.7f*low+0.5f*lp+0.2f*tsin(ph);break;
-+        default:y=0.7f*tsin(ph+(0.3f+t)*tsin(ph2))+0.3f*z;break;
++        if(a==2){
++            ph[0]=fractf(ph[0]+base*h*exp2fx(.25f+(1+4*b->k[0])*left*left));
++            y=(body*tsin(ph[0])+air*(mid+left*hiss))*left*minf(1,p*80);
 +        }
-+        y=y*(1.0f-texture*0.45f)+texture*0.45f*(z-lp);
-+        out[j]=softclip(y*amp+crash*(0.7f*z+0.6f*tsin(ph*0.5f)));
++        if(a==4){
++            f32 metal=0;
++            for(int k=0;k<5;k++){
++                ph[k]=fractf(ph[k]+h*(1600+3700*b->k[0]+k*(433+71*k)));
++                metal+=tsin(ph[k]+mid*.4f);
++            }
++            y=(.12f*body*metal+air*(1.3f*hiss+.55f*mid))*left*exp2fx(-4*p);
++        }
++        if(a==3||a==6||(a==7&&!v->gate)){
++            f32 u=s[6], time=u*tail;
++            f32 snap=exp2fx(-time*(a==6?5:48)), drop=exp2fx(-time*(a==6?1.8f:11));
++            f32 tune=a==7?1:.55f+1.35f*b->k[0];
++            ph[4]=fractf(ph[4]+h*base*tune*(.74f+1.7f*drop+4*snap));
++            ph[5]=fractf(ph[5]+h*base*2.81f*(1+.23f*drop));
++            f32 low=tsin(ph[4])*(1-u)*exp2fx(-2*u);
++            f32 shell=.43f*tsin(ph[5]+.13f*mid)*exp2fx(-6*u);
++            f32 debris=air*(.9f*hiss*snap+.68f*mid*exp2fx(-4*u)+.38f*s[3]);
++            y+=body*(1.3f*low+(a==6?.09f:1)*(shell+debris)*(1-u));
++            s[6]=minf(1,u+h/tail);
++        }
++        out[j]=softclip(y);
 +    }
-+    v->s[1]=p;v->s[2]=r;v->s[3]=lp;v->s[4]=low;v->ph[0]=ph;v->ph[1]=ph2;
-+    if(!v->gate && r>=1.0f)v->env=0;
++    if(((!up||a==5) && s[1]>=1) || (up&&!v->gate&&s[2]>=1&&(a!=7||s[6]>=1))){
++        v->stage=4;v->gate=0;v->env=0;
++    }
 +}
 +static void anomaly(Voice *v,const Blk *b,f32 *out,int n){
 +    f32 shape=b->k[0],motion=b->k[1],mut=b->k[2],chaos=b->k[3],base=mtof(v->pitch+b->bend);
 +    f32 ph=v->ph[0],mod=v->ph[1],lfo=v->ph[2],lp=v->s[1];
 +    f32 rate=0.16f*exp2fx(motion*8.0f); int j,a=b->algo;
 +    if(st.perf[INST_ANOMALY][0])rate=b->bpm/60.0f*exp2fx((f32)iclamp((int)(motion*7),0,6)-3);
++    /* Three independent random targets and smoothing times per voice. */
++    f32 c=chaos*chaos, step=n*b->isr;
++    for(int k=0;k<3;k++){
++        v->s[2+k]-=step;
++        if(v->s[2+k]<=0){
++            v->s[2+k]=(.06f+.9f*rng_f(&v->u[1]))*(1.4f-.98f*c)*(1+.24f*k);
++            v->s[5+k]=rng_s(&v->u[1]);
++        }
++        v->s[8+k]+=(v->s[5+k]-v->s[8+k])*minf(1,step*(5+2*k+100*c*c));
++    }
++    base*=exp2fx(v->s[8]*c*.83f);
++    rate*=exp2fx(v->s[9]*c*2.8f);
++    mut=sat(mut+v->s[10]*c*.92f);
 +    for(j=0;j<n;j++){
 +        f32 z=noise_s(&v->u[0]),l=tsin(lfo),f=base*exp2fx(l*(0.1f+shape*2.6f)),y,dt;
 +        dt=clampf(f*b->isr,0.0001f,0.34f);
@@ -655,53 +825,18 @@ index 0000000..bca8cb4
 +        case 0:y=tsin(ph+(0.2f+3*mut)*tsin(mod));break;
 +        case 1:y=tsin(ph+1.4f*mut*tsin(mod))* (0.4f+0.6f*absf(l));break;
 +        case 2:y=0.65f*pulse_bl(ph,dt,0.2f+0.55f*shape)+0.35f*tsin(mod);break;
-+        case 3:y=(0.6f*z+0.4f*tsin(ph))*exp2fx(-v->age*(2+10*shape));break;
++        case 3:y=(0.6f*z+0.4f*tsin(ph+.2f*c*v->s[10]*tsin(mod)))*exp2fx(-v->age*(2+10*shape));break;
 +        case 4:y=tsin(ph)*tsin(mod)+0.75f*(z-lp);break;
-+        case 5:y=tsin(ph+(1+mut*4)*tsin(mod+chaos*l));break;
++        case 5:y=tsin(ph+(1+mut*4)*tsin(mod+.25f*l));break;
 +        case 6:y=0.6f*tsin(ph)+0.4f*tsin(mod+1.8f*l);break;
 +        default:y=tsin(ph+0.45f*tsin(mod))*(0.55f+0.45f*l);break;
 +        }
-+        out[j]=softclip(y*(0.9f+chaos*1.6f)+chaos*0.22f*lp);
++        out[j]=softclip(y*1.15f);
 +    }
 +    v->ph[0]=ph;v->ph[1]=mod;v->ph[2]=lfo;v->s[1]=lp;
 +}
-+static void rays(const Vis *v,f32 cx,f32 cy) {
-+    int j; for(j=0;j<20;j++){f32 a=j*0.05f, r=80+22*tsin(a*7+v->t*0.2f),x=tsin(a+0.25f),y=tsin(a);g_line(cx+x*r,cy+y*r,cx+x*(r+13+v->level*17),cy+y*(r+13+v->level*17),1.6f,0.25f);}
-+}
-+static SMALL void dub_draw(const Vis *v){
-+    int j; f32 x=120,y=119, amp=sat(v->level*4);
-+    rays(v,x,y);
-+    g_ellipse(x,y+46,42,12,2.4f,0.8f);
-+    g_rect(x-39,y-15,78,56,0.16f);
-+    g_poly((f32[]){81,104,159,104,159,160,81,160},4,1,3,1);
-+    g_ellipse(x,y-22,39,29,0,0.68f);
-+    g_arc(x,y-22,29,0.5f,1.0f,3.5f,1);
-+    for(j=0;j<5;j++)g_arc(x,y-22,42+j*7,0.60f,0.91f,2,0.35f+0.6f*amp*absf(tsin(v->t*1.8f-j*0.14f)));
-+    for(j=0;j<5;j++)g_line(90,115+j*8,150,115+j*8,1.5f,0.7f);
-+    g_text(120,184,"DUB SIREN",13,1.6f,0.9f,1);
-+}
-+static SMALL void surge_draw(const Vis *v){
-+    int j;f32 amp=sat(v->level*3),cy=125-amp*23;
-+    rays(v,120,cy);
-+    for(j=0;j<6;j++)g_ellipse(120,cy+25+j*9,15+j*12,5+j*2,1.5f,0.4f+0.5f*amp);
-+    g_fill((f32[]){120,45,144,108,136,143,104,143,96,108},6,0.8f);
-+    g_ellipse(120,96,9,12,2,0.2f);
-+    g_line(105,143,120,177+amp*25,3,0.9f);g_line(135,143,120,177+amp*25,3,0.9f);
-+    g_text(120,204,"SURGE",14,1.8f,0.9f,1);
-+}
-+static SMALL void anomaly_draw(const Vis *v){
-+    int j; f32 cy=116+8*tsin(v->t*0.6f)*v->level;
-+    rays(v,120,cy);
-+    for(j=0;j<4;j++)g_ellipse(120,cy,46+j*9,19+j*4,2,0.42f+j*0.13f);
-+    g_ellipse(120,cy-14,30,29,0,0.75f);
-+    g_ellipse(120,cy-14,23,21,2,0.3f);
-+    g_ellipse(120,cy+9,64,16,0,0.88f);
-+    for(j=0;j<7;j++)g_disc(70+j*16.5f,cy+10,3,0.2f+0.5f*absf(tsin(v->t*1.2f+j*0.14f)));
-+    g_beam(100,cy+24,72,209,3,30,0.6f,0.05f,1);g_beam(140,cy+24,168,209,3,30,0.6f,0.05f,1);
-+    g_text(120,196,"ANOMALY",14,1.8f,0.9f,1);
-+}
 +const InstDef inst_dub={"DUB SIREN",{246,171,93},{"PITCH","RATE","DEPTH","TONE"},{"SINE I","SINE II","TEST TONE","SQUARE"},{{62,48,100,35},0,{0,0,100,12},{0,45,0,0},{22,3,9,45},{0,3,1,60},{0,0,0}},0.36f,noop,note,dub,0, 0};
-+const InstDef inst_surge={"SURGE",{244,91,78},{"RISE","FALL","IMPACT","TEXTURE"},{"WHITEOUT","SUPERNOVA","GRAVITY","METALSTORM","INFINITY","IMPLOSION","THUNDER","WORMHOLE"},{{68,62,78,36},0,{0,0,100,10},{0,45,0,0},{10,3,15,50},{0,3,1,60},{0,0,0}},0.43f,noop,note,surge,0, 0};
++const InstDef inst_surge={"SURGE",{244,91,78},{"RISE","FALL","IMPACT","TEXTURE"},{"LIFTOFF","VERTIGO","GRAVITY","AFTERSHOCK","STARDUST","VACUUM","SUB DROP","SUPERNOVA"},{{68,62,78,36},0,{0,0,100,10},{0,45,0,0},{10,3,15,50},{0,3,1,60},{0,0,0}},0.43f,noop,note,surge,0, 0};
 +const InstDef inst_anomaly={"ANOMALY",{123,224,185},{"SHAPE","MOTION","MUTATION","CHAOS"},{"DEATH RAY","TELEPORT","CONTACT","KAPOW","SHORTWAVE","MUTANT","TIME WARP","HYPNOSIS"},{{42,45,50,25},0,{0,38,84,35},{0,45,0,0},{20,3,16,45},{0,3,1,60},{0,0,0}},0.3f,noop,note,anomaly,0, 0};
 diff --git a/core/inst_bard.c b/core/inst_bard.c
 index 9752048..007777b 100644
@@ -930,7 +1065,7 @@ index 7043562..59c967a 100644
 +    urchin_block, urchin_note, urchin_render, 0, 0,
  };
 diff --git a/core/internal.h b/core/internal.h
-index bf3d1cc..f47b455 100644
+index bf3d1cc..7e90fa2 100644
 --- a/core/internal.h
 +++ b/core/internal.h
 @@ -8,7 +8,10 @@
@@ -952,19 +1087,22 @@ index bf3d1cc..f47b455 100644
 -#define H1_MAGIC 0x31483148u     /* "H1H1" */
 -#define H1_VERSION 9u
 +#define H1_MAGIC 0x364f4e41u     /* "H1H1" */
-+#define H1_VERSION 10u
++#define H1_VERSION 11u
  /* Version 9 has room for NSLOT instruments of NALGO algorithms, and says in ninst how many it was saved
   * with: the slots from there on are taken as new when it is loaded, so instruments can be added without a
   * new version. Versions 4, 5, 6 and 8 are of fourteen instruments of eight algorithms (H1Old, below: only
-@@ -156,6 +159,7 @@ typedef struct H1State {
+@@ -156,7 +159,10 @@ typedef struct H1State {
      uint8_t step_vel[NSTEP][NSNOTE];    /* each step note's velocity, 0 = 127 (version 8) */
      uint8_t step_lay[NSTEP][NSNOTE];    /* each step note's layer, 0 = none (it follows its part as it is now) */
      Layer layer[NLAYER];
 +    uint8_t macro[NSLOT][4], perf[NSLOT][4], rack[NSLOT][4][4];
++    uint8_t lfo2[NSLOT][4], strum[4], matrix[4][3], syncs[NSLOT], mix7[NSLOT];
  } H1State;
++extern f32 fxmods[6];
  
  /* the four home knobs of an instrument's algorithm, and of the algorithm it is on */
-@@ -246,12 +250,18 @@ extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, in
+ #define KNOBS(inst, algo) (st.knob[inst][(uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u])
+@@ -246,12 +252,18 @@ extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, in
                       inst_bard, inst_turbo, inst_orbit, inst_cozy, inst_koi, inst_tilt, inst_plunk;
  extern const InstDef *const insts[NINST];
  /* how many algorithms an instrument has: eight, or nine where it names a ninth */
@@ -981,12 +1119,12 @@ index bf3d1cc..f47b455 100644
  
  /* ---- settings pages ------------------------------------------------------------------- */
 -enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, NPAGE };
-+enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, NPAGE };
++enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, PG_STRUM, PG_LFO2, PG_MATRIX, NPAGE };
  #define PG_BUTTONS PG_MIDI       /* the pages from here on have no button: SELECT goes on to them from SEQ */
  
  /* The MIDI and SETUP pages' settings (0.3.1): each 0 as it was before them. Saved packed in H1State.rsv, so
 diff --git a/core/synth.c b/core/synth.c
-index d092731..f03e035 100644
+index d092731..e072896 100644
 --- a/core/synth.c
 +++ b/core/synth.c
 @@ -14,9 +14,9 @@ Voice voices[NVOICE];
@@ -1032,16 +1170,97 @@ index d092731..f03e035 100644
      for (i = 0; i < NVOICE && !v; i++)
          if (voices[i].stage && voices[i].gate && voices[i].note == note && voices[i].part == part)
              v = &voices[i];
-@@ -1708,7 +1709,7 @@ static void inst_touch(int i)
+@@ -1647,11 +1648,13 @@ static f32 blk_time;
+ 
+ /* An LFO moved on a control block and put on its target, and the envelope's rates: from an LFO page and an
+  * ENV page (an instrument's, or a layer's as it was left) */
+-static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf, uint32_t *rng, int live)
++static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf, uint32_t *rng, int live, int sync, f32 speed, f32 amount)
+ {
+     f32 dt = (f32)CTRL * ISR, brate = SR / (f32)CTRL, lfo, depth, f;
+     int target;
+     f = 0.05f * exp2fx((f32)lfo_p[1] * 0.09f);
++    if(sync)f=st.glo[0]/60.f*(1u<<(lfo_p[1]*7/101))*.125f;
++    f*=exp2fx(speed*3);
+     lf->ph += f * dt;
+     if (lf->ph >= 1.0f) {
+         lf->ph -= (f32)ifloor(lf->ph);
+@@ -1666,7 +1669,7 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
+     case 5: lfo = clampf(lf->drift * 1.6f, -1.0f, 1.0f); break;
+     default: lfo = tsin(lf->ph); break;
+     }
+-    depth = (f32)lfo_p[2] * 0.01f;
++    depth = sat((f32)lfo_p[2] * 0.01f + amount);
+     if (live)                                    /* MIDI's mod wheel: more of the LFO (on PITCH, a vibrato) */
+         depth = minf(1.0f, depth + eng_wheel * 0.35f);
+     target = lfo_p[3];
+@@ -1694,6 +1697,9 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
+     m->kr = onepole_k(0.015f * exp2fx((f32)env_p[3] * 0.084f), brate);
+ }
+ 
++static Lfo lf2[NSLOT];
++static f32 offsets[NSLOT][4],crossmod[NSLOT][4];
++f32 fxmods[6];
+ static void inst_touch(int i)
+ {
+     IRun *r = &ir[i];
+@@ -1706,9 +1712,34 @@ static void inst_touch(int i)
+         for (k = 0; k < 4; k++)
+             r->knob_s[k] = (f32)kn[k] * 0.01f;
      r->at = blkno;
-     mod_run(&r->m, ip->lfo, ip->env, i == cur_i ? &lfo_live : &r->lf, i == cur_i ? &eng_rng : &lfo_rng, i == cur_i);
+-    mod_run(&r->m, ip->lfo, ip->env, i == cur_i ? &lfo_live : &r->lf, i == cur_i ? &eng_rng : &lfo_rng, i == cur_i);
++    Mod other;
++    f32 *cross=crossmod[i],*add=offsets[i];
++    mod_run(&r->m,ip->lfo,ip->env,i==cur_i?&lfo_live:&r->lf,i==cur_i?&eng_rng:&lfo_rng,i==cur_i,st.syncs[i]&1,cross[0],cross[1]);
++    mod_run(&other,st.lfo2[i],ip->env,&lf2[i],&lfo_rng,0,st.syncs[i]&2,cross[2],cross[3]);
++    r->m.bend+=other.bend-(st.glo[2]-50)*.01f;
++    r->m.vol*=other.vol;r->m.panmod+=other.panmod;
++    for(k=0;k<4;k++)add[k]=cross[k]=0;
++    if(other.kmod_k>=0)add[other.kmod_k]=other.kmod;
++    if(r->m.kmod_k>=0)add[r->m.kmod_k]+=r->m.kmod;
++    if(i==cur_i)for(k=0;k<6;k++)fxmods[k]=0;
++    f32 src[7]={0,r->m.lfo,other.lfo,0,0,eng_wheel,macro_down?1.f:0.f};
++    for(k=0;k<NVOICE;k++)if(voices[k].stage&&PART_INST(voices[k].part)==i){
++        src[3]=maxf(src[3],voices[k].env);src[4]=maxf(src[4],voices[k].vamp);
++    }
++    for(k=0;k<4;k++){
++        const uint8_t *m=st.matrix[k];int dst=m[1];
++        if(!m[0]||m[0]>6)continue;
++        f32 x=src[m[0]]*(m[2]-100)*.01f;
++        if(!dst)r->m.bend+=12*x;
++        else if(dst<=4)add[dst-1]+=x;
++        else if(dst==5)r->m.vol=clampf(r->m.vol+x,0,1.5f);
++        else if(dst==6)r->m.panmod+=x;
++        else if(dst<=10)cross[dst-7]=clampf(cross[dst-7]+x,-1,1);
++        else if(i==cur_i&&dst<=16)fxmods[dst-11]+=x;
++    }
++    r->m.panmod=clampf(r->m.panmod,-1,1);
      for (k = 0; k < 4; k++)
 -        r->knob_s[k] += ((f32)kn[k] * 0.01f - r->knob_s[k]) * 0.06f;
 +        r->knob_s[k] += (sat((f32)kn[k] * 0.01f + (macro_down && i==cur_i ? ((f32)st.macro[i][k]-50.0f)*0.02f : 0.0f)) - r->knob_s[k]) * 0.06f;
      r->b.bend = r->m.bend;
      r->b.sr = SR;
      r->b.isr = ISR;
-@@ -1802,6 +1803,10 @@ static void voice_block(int i)
+@@ -1735,8 +1766,7 @@ static const Blk *part_set(int part)
+     else
+         for (k = 0; k < 4; k++)
+             r->b.k[k] = (f32)KNOBS(i, PART_ALGO(part))[k] * 0.01f;
+-    if (r->m.kmod_k >= 0)
+-        r->b.k[r->m.kmod_k] = sat(r->b.k[r->m.kmod_k] + r->m.kmod);
++    for(int j=0;j<4;j++)r->b.k[j]=sat(r->b.k[j]+offsets[i][j]);
+     r->b.step = r->adv == blkno ? 0.0f : (f32)CTRL * ISR;
+     r->adv = blkno;
+     r->owner = (uint8_t)part;
+@@ -1757,7 +1787,7 @@ static const Blk *lay_set(int part, int lay)
+             l->g = lay_gain(lay);
+         }
+         l->at = blkno;
+-        mod_run(&l->m, ly->lfo, ly->env, &l->lf, &lfo_rng, 0);
++        mod_run(&l->m, ly->lfo, ly->env, &l->lf, &lfo_rng, 0,0,0,0);
+     }
+     l->b.algo = PART_ALGO(part);
+     for (k = 0; k < 4; k++)
+@@ -1802,6 +1832,10 @@ static void voice_block(int i)
  {
      Voice *v = &voices[i];
      f32 e0 = v->env;
@@ -1052,7 +1271,7 @@ index d092731..f03e035 100644
      switch (v->stage) {
      case 1:
          v->env += vj.att;
-@@ -1932,9 +1937,6 @@ static void block(f32 *L, f32 *R)
+@@ -1932,9 +1966,6 @@ static void block(f32 *L, f32 *R)
      ip = &st.ip[cur_i];                          /* (LAYERS: an event may have changed the instrument in hand) */
      live = live_part();
      if (pending_i < 0) {
@@ -1063,7 +1282,7 @@ index d092731..f03e035 100644
      }
  
 diff --git a/core/ui.c b/core/ui.c
-index 536afd5..42e0953 100644
+index 536afd5..07f4069 100644
 --- a/core/ui.c
 +++ b/core/ui.c
 @@ -4,8 +4,8 @@
@@ -1085,17 +1304,21 @@ index 536afd5..42e0953 100644
  
  /* ---- pages ------------------------------------------------------------------------------ */
  static const char *const O_ARPMODE[] = {"OFF", "UP", "DOWN", "UPDN", "RAND", "ORDER", "CHORD"};
-@@ -49,11 +50,16 @@ static const char *const O_FXALL[] = {"EACH", "ALL"};
+@@ -49,23 +50,31 @@ static const char *const O_FXALL[] = {"EACH", "ALL"};
  static const char *const O_MAXVOL[] = {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%"};
  static const char *const O_KEYVEL[] = {"127", "112", "96", "80", "64", "48", "32"};
  
-+static const char *const O_COLOR[]={"OFF","PREAMP","TUBE","FUZZ","FOLD","COMP","CRUSH"};
-+static const char *const O_MOTION[]={"OFF","CHORUS","PHASER","FLANGER","VIBRATO","TREMOLO","LESLIE"};
++static const char *const O_COLOR[]={"OFF","PREAMP","TUBE","FUZZ","FOLD","COMP"};
++static const char *const O_MOTION[]={"OFF","CHORUS","PHASER","FLANGER","VIBRATO","TREMOLO","LESLIE","CRUSH"};
 +static const char *const O_ECHO[]={"OFF","TAPE FREE","TAPE SYNC","BBD FREE","BBD SYNC"};
 +static const char *const O_VERB[]={"OFF","SPRING","PLATE","HALL"};
 +
 +static const char *const O_SYNC[]={"FREE","SYNC"};
  /* in the order of the buttons that open them, reading the panel's two rows left to right */
++static const char *const order[]={"OFF","UP","DOWN","ALT","RANDOM"};
++static const char *const sources[]={"OFF","LFO 1","LFO 2","ENV","VELOCITY","WHEEL","REC"};
++static const char *const targets[]={"PITCH","K1","K2","K3","K4","LEVEL","PAN","RATE 1","DEPTH 1","RATE 2","DEPTH 2","DRIVE","MOTION","TIME","FDBK","ECHO","REVERB"};
++static uint8_t slot;
  const PageDef pages[NPAGE] = {
      {"HOME", {{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}}},
 -    {"FX", {{"ECHO", PK_PCT, 100, 0, 0, 0}, {"TIME", PK_ENUM, 7, 0, 0, O_TIME},
@@ -1104,7 +1327,11 @@ index 536afd5..42e0953 100644
      {"KEYS", {{"ROOT", PK_ENUM, 11, 0, 0, O_ROOT}, {"SCALE", PK_ENUM, 7, 0, 0, O_SCALE},
                {"GLIDE", PK_PCT, 100, 0, 0, 0}, {"HOLD", PK_ENUM, 2, 0, 0, O_HOLD}}},
      {"ENV", {{"ATTACK", PK_PCT, 100, 0, 0, 0}, {"DECAY", PK_PCT, 100, 0, 0, 0},
-@@ -64,8 +70,7 @@ const PageDef pages[NPAGE] = {
+              {"SUSTAIN", PK_PCT, 100, 0, 0, 0}, {"RELEASE", PK_PCT, 100, 0, 0, 0}}},
+-    {"LFO", {{"SHAPE", PK_ENUM, 5, 0, 0, O_SHAPE}, {"RATE", PK_PCT, 100, 0, 0, 0},
++    {"LFO 1", {{"SHAPE", PK_ENUM, 5, 0, 0, O_SHAPE}, {"RATE", PK_PCT, 100, 0, 0, 0},
+              {"DEPTH", PK_PCT, 100, 0, 0, 0}, {"TO", PK_ENUM, 6, 0, 0, O_TARGET}}},
+     {"GLOBAL", {{"TEMPO", PK_INT, 240, 40, 0, 0}, {"SWING", PK_PCT, 100, 0, 0, 0},
                  {"TUNE", PK_PCT, 100, 0, -50, 0}, {"BRIGHT", PK_PCT, 100, 20, 0, 0}}},
      {"ARP", {{"MODE", PK_ENUM, 6, 0, 0, O_ARPMODE}, {"RATE", PK_ENUM, 5, 0, 0, O_RATE},
               {"RANGE", PK_INT, 4, 1, 0, 0}, {"GATE", PK_PCT, 100, 5, 0, 0}}},
@@ -1114,17 +1341,21 @@ index 536afd5..42e0953 100644
      /* no buttons: SELECT turns on to them from SEQ (0.3.1). Every one is off, or as before, until set. */
      {"MIDI", {{"CHAN", PK_ENUM, 16, 0, 0, O_CHAN}, {"BEND", PK_ENUM, 2, 0, 0, O_BEND},
                {"WHEEL", PK_ENUM, 1, 0, 0, O_ONOFF}, {"PEDAL", PK_ENUM, 1, 0, 0, O_ONOFF}}},
-@@ -74,16 +79,28 @@ const PageDef pages[NPAGE] = {
+@@ -74,16 +83,39 @@ const PageDef pages[NPAGE] = {
      /* 0.4.0: FX for every instrument at once, a cap on the volume, the panel keys' velocity, a transpose */
      {"PLAY", {{"FX", PK_ENUM, 1, 0, 0, O_FXALL}, {"MAX VOL", PK_ENUM, 8, 0, 0, O_MAXVOL},
                {"KEY VEL", PK_ENUM, 6, 0, 0, O_KEYVEL}, {"TRANSP", PK_INT, 24, 0, -TRANS_MID, 0}}},
 +    {"ANOMALY MACRO", {{"K1",PK_PCT,100,0,-50,0},{"K2",PK_PCT,100,0,-50,0},{"K3",PK_PCT,100,0,-50,0},{"K4",PK_PCT,100,0,-50,0}}},
 +    {"SYNC", {{"RISE/RATE",PK_ENUM,1,0,0,O_SYNC},{"FALL",PK_ENUM,1,0,0,O_SYNC},{"SMALL",PK_PCT,100,0,0,0},{"LARGE",PK_PCT,100,0,0,0}}},
-+    {"COLOR", {{"TYPE",PK_ENUM,6,0,0,O_COLOR},{"DRIVE",PK_PCT,100,0,0,0},{"TONE",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
-+    {"MOTION", {{"TYPE",PK_ENUM,6,0,0,O_MOTION},{"RATE",PK_PCT,100,0,0,0},{"DEPTH",PK_PCT,100,0,0,0},{"SYNC",PK_ENUM,1,0,0,O_SYNC}}},
++    {"COLOR", {{"TYPE",PK_ENUM,5,0,0,O_COLOR},{"DRIVE",PK_PCT,100,0,0,0},{"TONE",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++    {"MOTION", {{"TYPE",PK_ENUM,7,0,0,O_MOTION},{"RATE",PK_PCT,100,0,0,0},{"DEPTH",PK_PCT,100,0,0,0},{"SYNC",PK_ENUM,1,0,0,O_SYNC}}},
 +    {"ECHO", {{"MODE",PK_ENUM,4,0,0,O_ECHO},{"TIME",PK_PCT,100,0,0,0},{"FEEDBACK",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
 +    {"REVERB", {{"TYPE",PK_ENUM,3,0,0,O_VERB},{"DECAY",PK_PCT,100,0,0,0},{"DAMP",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++    {"STRUM",{{"MODE",PK_ENUM,4,0,0,order},{"SPEED",PK_INT,250,2,0,0},{"VEL",PK_INT,200,0,-100,0},{"HUMAN",PK_PCT,100,0,0,0}}},
++    {"LFO 2", {{"SHAPE", PK_ENUM, 5, 0, 0, O_SHAPE}, {"RATE", PK_PCT, 100, 0, 0, 0},
++             {"DEPTH", PK_PCT, 100, 0, 0, 0}, {"TO", PK_ENUM, 6, 0, 0, O_TARGET}}},
 +
++    {"MATRIX",{{"SOURCE",PK_ENUM,6,0,0,sources},{"TO",PK_ENUM,16,0,0,targets},{"AMOUNT",PK_INT,200,0,-100,0},{"SLOT",PK_INT,3,0,1,0}}},
  };
  static const ParamDef P_GRID = {"GRID", PK_ENUM, 2, 0, 0, O_GRID};
  
@@ -1132,6 +1363,12 @@ index 536afd5..42e0953 100644
 -static const uint8_t PAGE_AT[PG_BUTTONS][2] = {{0, 1}, {0, 0}, {1, 0}, {2, 0}, {3, 0}, {5, 0}, {2, 1}, {3, 1}};
 +/* Indicate position within the active navigation group. */
  
++static const char *knob_label(int i){
++    if(st.inst!=INST_SURGE)return insts[st.inst]->knob[i];
++    int a=st.ip[st.inst].algo;
++    if(i==0)return a==2?"SWEEP":a==3||a==4||a==6?"TUNE":"RISE";
++    return i==1?"TAIL":i==2?(a==7?"IMPACT":"BODY"):"TEXTURE";
++}
  const ParamDef *page_param(int pg, int i)
  {
 -    if (pg == PG_SEQ && i == 3 && st.seq[0] == SEQ_STEP)
@@ -1139,15 +1376,25 @@ index 536afd5..42e0953 100644
 +    static const ParamDef bit={"BIT",PK_PCT,100,0,0,0};
 +    static const ParamDef rate={"RATE",PK_PCT,100,0,0,0};
 +    static const ParamDef speed={"SPEED",PK_PCT,100,0,0,0};
-+    if(pg==PG_COLOR && st.rack[st.inst][0][0]==6){
++    if(pg==PG_MOTION && st.rack[st.inst][1][0]==7){
 +        if(i==1)return &bit;
 +        if(i==2)return &rate;
++        if(i==3)return &pages[PG_COLOR].p[3];
 +    }
 +    if(pg==PG_MOTION && i==1 && st.rack[st.inst][1][0]==6)return &speed;
      return &pages[pg].p[i];
  }
  
-@@ -97,7 +114,13 @@ uint8_t *page_value(int pg, int i)
+@@ -91,13 +123,24 @@ uint8_t *page_value(int pg, int i)
+ {
+     InstParams *ip = &st.ip[st.inst];
+     switch (pg) {
++    case PG_STRUM:return &st.strum[i];
++    case PG_LFO2:return &st.lfo2[st.inst][i];
++    case PG_MATRIX:return i==3?&slot:&st.matrix[slot&3][i];
+     case PG_ARP: return &ip->arp[i];
+     case PG_LFO: return &ip->lfo[i];
+     case PG_ENV: return &ip->env[i];
      case PG_FX: return &ip->fx[i];
      case PG_KEYS: return &st.keys[i];
      case PG_GLO: return &st.glo[i];
@@ -1158,11 +1405,13 @@ index 536afd5..42e0953 100644
 +    case PG_COLOR:
 +        if(i==2 && !st.rack[st.inst][0][0])return &ip->fx[3];
 +        return &st.rack[st.inst][0][i];
-+    case PG_MOTION: case PG_ECHO: case PG_VERB: return &st.rack[st.inst][pg-PG_COLOR][i];
++    case PG_MOTION:if(i==3 && st.rack[st.inst][1][0]==7)return &st.mix7[st.inst];
++        return &st.rack[st.inst][1][i];
++    case PG_ECHO: case PG_VERB: return &st.rack[st.inst][pg-PG_COLOR][i];
      case PG_MIDI: return &opt[i];
      case PG_SETUP: return &opt[4 + i];
      case PG_PLAY: return &opt[8 + i];
-@@ -223,10 +246,18 @@ static APART void value_text(int pg, int i, char *out)
+@@ -223,15 +266,28 @@ static APART void value_text(int pg, int i, char *out)
  {
      const ParamDef *p = page_param(pg, i);
      int v = *page_value(pg, i);
@@ -1170,7 +1419,12 @@ index 536afd5..42e0953 100644
 -        SeqInfo si;                              /* a pattern holds 64 steps: long bars of small steps get fewer bars */
 -        eng_seq_info(&si);
 -        put_i(out, si.bars);
-+    if(pg==PG_COLOR && st.rack[st.inst][0][0]==6){
++    if(pg==PG_STRUM && i==1){put_s(put_i(out,v)," MS");return;}
++    if((pg==PG_LFO||pg==PG_LFO2)&&i==1&&(st.syncs[st.inst]&(pg==PG_LFO?1:2))){
++        static const char *divs[]={"2 BAR","1 BAR","1/2","1/4","1/8","1/16","1/32"};
++        put_s(out,divs[v*7/101]);return;
++    }
++    if(pg==PG_MOTION && st.rack[st.inst][1][0]==7){
 +        if(i==1){put_i(out,2+v*14/100);return;}
 +        if(i==2){put_s(put_i(out,44100/(1+(100-v)*63/100))," HZ");return;}
 +    }
@@ -1185,62 +1439,57 @@ index 536afd5..42e0953 100644
          return;
      }
      if (p->kind == PK_ENUM) {
-@@ -256,10 +287,53 @@ static int accel(int enc, int d)
+-        if (pg == PG_LFO && i == 3 && v >= 1 && v <= 4)
+-            put_s(out, insts[st.inst]->knob[v - 1]);
++        if ((pg == PG_LFO||pg==PG_LFO2) && i == 3 && v >= 1 && v <= 4)
++            put_s(out, knob_label(v-1));
+         else
+             put_s(out, p->opts[v <= p->max ? v : 0]);
+     } else {
+@@ -256,10 +312,41 @@ static int accel(int enc, int d)
      return d * m;
  }
  
-+/* Panel and MIDI share the same one-shot strum. The first note is
-+ * immediate, subsequent chord tones retain their natural input order.
-+ * Scheduling stays on the input side of the audio event ring. */
-+typedef struct { uint8_t pitch, velocity, midi; } Stroke;
++typedef struct {uint8_t pitch,velocity,midi;} Stroke;
 +static Stroke strokes[16];
-+static int nstroke, strum;
-+static uint32_t strum_at;
-+static void strum_clear(void) { nstroke=0; strum_at=now; }
-+static void strum_cancel(int pitch, int midi)
-+{
++static int nstroke,reverse,alternate,played;
++static uint32_t strum_at,srng=852717;
++static void strum_clear(void){nstroke=0;played=0;strum_at=now;}
++static void strum_cancel(int pitch,int midi){
 +    int j=0;
-+    for(int i=0;i<nstroke;i++)
-+        if(strokes[i].pitch!=pitch || strokes[i].midi!=midi)
-+            strokes[j++]=strokes[i];
++    for(int i=0;i<nstroke;i++)if(strokes[i].pitch!=pitch||strokes[i].midi!=midi)strokes[j++]=strokes[i];
 +    nstroke=j;
 +}
-+static void strum_step(void)
-+{
-+    if(!strum)return;
-+    if(st.ip[st.inst].arp[0]){ strum_clear();strum=0;return; }
-+    if(nstroke && (int32_t)(now-strum_at)>=0){
-+        Stroke a=strokes[0];
-+        for(int i=1;i<nstroke;i++) strokes[i-1]=strokes[i];
-+        nstroke--;
-+        eng_post_note(1,a.pitch,a.velocity,a.midi);
-+        strum_at+=35u;
-+        if((int32_t)(now-strum_at)>=0)strum_at=now+35u;
++static void strum_step(void){
++    if(!st.strum[0]||st.ip[st.inst].arp[0]){strum_clear();return;}
++    while(nstroke && (int32_t)(now-strum_at)>=0){
++        int k=0;
++        for(int j=1;j<nstroke;j++)if(reverse?strokes[j].pitch>strokes[k].pitch:strokes[j].pitch<strokes[k].pitch)k=j;
++        if(st.strum[0]==4)k=(int)(rng_f(&srng)*nstroke);
++        Stroke a=strokes[k];strokes[k]=strokes[--nstroke];
++        f32 human=.01f*st.strum[3],pos=(f32)played/iclamp(played+nstroke,1,16);
++        int vel=a.velocity+(st.strum[2]-100)*pos+human*14*rng_s(&srng);
++        eng_post_note(1,a.pitch,iclamp(vel,1,127),a.midi);
++        played++;strum_at+=(uint32_t)maxf(2,st.strum[1]*(1+.32f*human*rng_s(&srng)));
 +    }
 +}
-+static void strum_on(int pitch,int velocity,int midi)
-+{
-+    if(!strum || st.ip[st.inst].arp[0]){
-+        eng_post_note(1,pitch,velocity,midi);
-+        return;
-+    }
++static void strum_on(int pitch,int velocity,int midi){
++    if(!st.strum[0]||st.ip[st.inst].arp[0]){eng_post_note(1,pitch,velocity,midi);return;}
 +    strum_cancel(pitch,midi);
-+    if(!nstroke && (int32_t)(now-strum_at)>=0){
-+        eng_post_note(1,pitch,velocity,midi);
-+        strum_at=now+35u;
-+    }else if(nstroke<16){
-+        strokes[nstroke++]=(Stroke){(uint8_t)pitch,(uint8_t)velocity,(uint8_t)midi};
++    if(!nstroke){
++        played=0;strum_at=now+18;reverse=st.strum[0]==2||(st.strum[0]==3&&(alternate++&1));
 +    }
++    if(nstroke<16)strokes[nstroke++]=(Stroke){pitch,velocity,midi};
 +}
  static APART void set_instrument(int i)
  {
      int hint = seq.mode == SEQ_LOOP && (seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_IDLE);
 -    st.inst = (uint8_t)i;
-+    strum_clear(); st.inst = (uint8_t)i;
++    strum_clear(); st.inst = (uint8_t)i; if(st.ip[i].arp[0])st.strum[0]=0;
      eng_post(EV_INST, i);
      name_t = 0.0f;
      page = PG_HOME;
-@@ -268,6 +342,7 @@ static APART void set_instrument(int i)
+@@ -268,6 +355,7 @@ static APART void set_instrument(int i)
      vis.algo = vis.algo_prev = st.ip[i].algo;
      vis.algo_t = 1.0f;
      toast_t = 9.0f;
@@ -1248,7 +1497,7 @@ index 536afd5..42e0953 100644
      if (ring_kind == RING_INST)
          ring_t = 9.0f;                           /* (that was the last instrument's volume: the name first) */
      /* a loop is there: say how to play this instrument over it (under the name, where the toasts go) */
-@@ -531,8 +606,6 @@ SMALL void h1_key(int key, int down)
+@@ -531,8 +619,6 @@ SMALL void h1_key(int key, int down)
  {
      if (key < 0 || key >= H1_NKEYS)
          return;
@@ -1257,7 +1506,7 @@ index 536afd5..42e0953 100644
      if (down) {
          int note = scale_snap(53 + key + 12 * st.octave) + opt[OPT_TRANS] - TRANS_MID;
          if (key_down[key])
-@@ -540,10 +613,10 @@ SMALL void h1_key(int key, int down)
+@@ -540,15 +626,37 @@ SMALL void h1_key(int key, int down)
          note = iclamp(note, 0, 127);
          key_down[key] = 1;
          key_note[key] = (uint8_t)note;
@@ -1270,7 +1519,34 @@ index 536afd5..42e0953 100644
      }
  }
  
-@@ -568,11 +641,11 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
++static uint32_t clock_at,clock_start,taps[5];static int clocks,ntap,locked;
++static void set_tempo(int bpm);
++static void tap(void){
++    if(locked && now-clock_at<500){toast("MIDI CLOCK",0,0,0,-1);return;}
++    if(ntap && now-taps[0]<230)return;
++    if(ntap && now-taps[0]>1550)ntap=0;
++    if(ntap<5)ntap++;
++    for(int i=ntap-1;i;i--)taps[i]=taps[i-1];
++    taps[0]=now;
++    if(ntap>1){int d=now-taps[ntap-1];set_tempo((60000*(ntap-1)+d/2)/d);}
++    else toast("TAP",0,0,0,-1);
++}
+ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
+ {
++    if(status==0xf8){
++        if(now-clock_at>500){clocks=locked=0;}
++        clock_at=now;
++        if(!clocks)clock_start=now;
++        if(++clocks==25){
++            uint32_t d=now-clock_start;clocks=1;clock_start=now;
++            if(d>=245&&d<=1510){locked=1;ntap=0;st.glo[0]=iclamp((60000+d/2)/d,40,240);}
++        }
++        return;
++    }
+     uint8_t type = status & 0xF0u;
+     if (opt[OPT_CHAN] && type >= 0x80u && type < 0xF0u && (status & 15u) != opt[OPT_CHAN] - 1u)
+         return;                                              /* MIDI page CHAN: one channel only */
+@@ -568,11 +676,11 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
          return;
      }
      if (type == 0x90u && d2)
@@ -1286,7 +1562,7 @@ index 536afd5..42e0953 100644
      else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {      /* CC 20-23: the four knobs */
          KNOBS_NOW(st.inst)[d1 - 20] = (uint8_t)(((d2 & 127) * 100 + 63) / 127);
          knob_touch[d1 - 20] = 0.0f;
-@@ -668,102 +741,60 @@ static APART void octave(int d)
+@@ -668,102 +776,68 @@ static APART void octave(int d)
      mark_dirty();
  }
  
@@ -1353,7 +1629,9 @@ index 536afd5..42e0953 100644
 +    int i,amount=st.perf[st.inst][large?3:2];
 +    uint8_t *k=KNOBS_NOW(st.inst);
 +    undo_inst=st.inst; undo_algo=st.ip[st.inst].algo; undo_valid=1;
-+    for(i=0;i<4;i++){undo_knobs[i]=k[i];k[i]=(uint8_t)iclamp((int)k[i]+(int)((rng_f(&patch_rng)*2-1)*amount),0,100);knob_touch[i]=0;}
++    for(i=0;i<4;i++){undo_knobs[i]=k[i];int far=k[i]<50?100:0;
++        f32 r=rng_f(&patch_rng),weight=large?.82f+.18f*r:.56f+.44f*r;
++        k[i]=iclamp(k[i]+(far-k[i])*weight*.01f*amount+.5f,0,100);knob_touch[i]=0;}
 +    toast(large?"MUTATION":"VARIATION",0,0,0,-1);mark_dirty();
 +}
 +static void undo_random(void){
@@ -1365,13 +1643,12 @@ index 536afd5..42e0953 100644
 +        btn_held &= ~(1u<<btn);
 +        if(btn==H1_BTN_REC)macro_down=0;
 +        if(btn_fired[btn])return;
-+        if(btn==H1_BTN_ARP){open_page(PG_ARP);return;}
++        if(btn==H1_BTN_ARP){open_page(page==PG_ARP?PG_STRUM:PG_ARP);return;}
 +        switch(btn){
 +        case H1_BTN_FX: open_page(page>=PG_COLOR && page<PG_VERB ? page+1 : PG_COLOR); break;
 +        case H1_BTN_SEQ:randomize(0);break;
 +        case H1_BTN_GLO:open_page(PG_GLO);break;
 +        case H1_BTN_HOME:if(page==PG_HOME)name_t=0;page=PG_HOME;break;
-+        case H1_BTN_SAVE:dirty=save_asked=1;dirty_ms=now-5000u;toast("SAVED",0,0,0,-1);break;
 +        case H1_BTN_EDIT:page=PG_HOME;st.hud=0;for(int i=0;i<4;i++)knob_touch[i]=0;break;
 +        default:break;
          }
@@ -1411,8 +1688,6 @@ index 536afd5..42e0953 100644
 -        break;
 -    case H1_BTN_OCTUP:
 -        octave((btn_held & (1u << H1_BTN_OCTDN)) ? 0 : 1);
--        break;
--    default: break;
 +    btn_held|=1u<<btn;btn_ms[btn]=now;btn_fired[btn]=0;
 +    if(btn==H1_BTN_EDIT)edit_at=master_raw;
 +    if((btn==H1_BTN_REC && (btn_held&(1u<<H1_BTN_EDIT))) ||
@@ -1430,7 +1705,15 @@ index 536afd5..42e0953 100644
 +    switch(btn){
 +    case H1_BTN_SEL:open_page(PG_KEYS);break;
 +    case H1_BTN_ENV:open_page(PG_ENV);break;
-+    case H1_BTN_LFO:open_page(PG_LFO);break;
++    case H1_BTN_SAVE:tap();break;
++    case H1_BTN_LFO:
++        if(btn_held&(1u<<H1_BTN_EDIT)){
++            btn_fired[H1_BTN_EDIT]=1;int mask=page==PG_LFO2?2:1;
++            st.syncs[st.inst]^=mask;mark_dirty();
++            toast((st.syncs[st.inst]&mask)?"SYNC":"FREE",0,0,0,-1);
++        }else open_page(page==PG_LFO?PG_LFO2:page==PG_LFO2?PG_MATRIX:PG_LFO);
+         break;
+-    default: break;
 +    case H1_BTN_ARP:break;
 +    case H1_BTN_REC:macro_down=1;toast("ANOMALY",0,0,0,-1);break;
 +    case H1_BTN_PLAY:st.keys[3]=st.keys[3]?0:1;if(!st.keys[3])eng_post(EV_UNLATCH,0);toast(st.keys[3]?"HOLD ON":"HOLD OFF",0,0,0,-1);mark_dirty();break;
@@ -1440,7 +1723,7 @@ index 536afd5..42e0953 100644
      }
  }
  
-@@ -801,113 +832,22 @@ void h1_toast(const char *text)
+@@ -801,113 +875,16 @@ void h1_toast(const char *text)
      toast_pips = -1;
  }
  
@@ -1467,15 +1750,7 @@ index 536afd5..42e0953 100644
 -        } else {
 -            eng_post(EV_CLEAR, 0);
 -            toast(st.seq[0] == SEQ_STEP ? "STEPS CLEARED" : "LOOP CLEARED", 0, 0, 0, -1);
-+static APART void holds(void){
-+    int b;
-+    for(b=0;b<H1_NBTN;b++)if((btn_held&(1u<<b)) && !btn_fired[b]){
-+        uint32_t t=now-btn_ms[b];
-+        if(b==H1_BTN_ARP && t>=450u){
-+            btn_fired[b]=1; strum_clear(); strum=!strum;
-+            if(strum && st.ip[st.inst].arp[0]){st.ip[st.inst].arp[0]=0;mark_dirty();}
-+            toast(strum?"STRUM ON":"STRUM OFF",0,0,0,-1);
-         }
+-        }
 -    }
 -    if ((btn_held & (1u << H1_BTN_REC)) && btn_fired[H1_BTN_REC] == 2 && now - btn_ms[H1_BTN_REC] > 3000u) {
 -        btn_fired[H1_BTN_REC] = 1;               /* the lot only once REC is pressed again: no clearing it all by
@@ -1556,10 +1831,13 @@ index 536afd5..42e0953 100644
 -            toast(usb_host ? "USB HOST" : "USB COMPUTER", 0, 0, 0, -1);
 -        } else
 -            toast("NO USB HOST", 0, 0, 0, -1);
++static APART void holds(void){
++    int b;
++    for(b=0;b<H1_NBTN;b++)if((btn_held&(1u<<b)) && !btn_fired[b]){
++        uint32_t t=now-btn_ms[b];
 +        if(b==H1_BTN_EDIT && t>350){btn_fired[b]=1;ring_show(RING_INST);}
 +        if(b==H1_BTN_SEQ && t>650){btn_fired[b]=1;randomize(1);}
 +        if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;strum_clear();eng_post(EV_PANIC,0);toast("HUSH",0,0,0,-1);}
-+        if(b==H1_BTN_SAVE && t>900){btn_fired[b]=1;knobs_default(st.inst,st.ip[st.inst].algo);mark_dirty();toast("PATCH RESET",0,0,0,-1);}
 +        if(b==H1_BTN_GLO && t>450){btn_fired[b]=1;open_page(PG_SYNC);}
      }
  }
@@ -1567,7 +1845,7 @@ index 536afd5..42e0953 100644
  static void set_algo(int a)
  {
      InstParams *ip = &st.ip[st.inst];
-@@ -931,7 +871,7 @@ static void set_tempo(int bpm)
+@@ -931,7 +908,7 @@ static void set_tempo(int bpm)
  
  static void goto_page(int pg)
  {
@@ -1576,7 +1854,7 @@ index 536afd5..42e0953 100644
      if (pg == page)
          return;
      page = PG_HOME;                              /* (so open_page does not read it as a toggle) */
-@@ -952,8 +892,10 @@ static APART void fx_all(void)
+@@ -952,8 +929,10 @@ static APART void fx_all(void)
  {
      int k, j;
      for (k = 0; k < NINST; k++)
@@ -1588,7 +1866,7 @@ index 536afd5..42e0953 100644
  }
  
  static APART void set_param(int i, int v)
-@@ -964,16 +906,12 @@ static APART void set_param(int i, int v)
+@@ -964,16 +943,16 @@ static APART void set_param(int i, int v)
      active_col = i;
      if (v == *q)
          return;
@@ -1598,6 +1876,10 @@ index 536afd5..42e0953 100644
 -    }
      if (page == PG_MIDI && i == OPT_CHAN)
          eng_mout3(0xB0u, 123u, 0u);              /* (what was sent on the old channel is let go there) */
++    if(i==0&&(page==PG_ARP||page==PG_STRUM)){
++        strum_clear();eng_post(EV_PANIC,0);
++        if(v){if(page==PG_ARP)st.strum[0]=0;else st.ip[st.inst].arp[0]=0;}
++    }
      *q = (uint8_t)v;
      if (page == PG_KEYS && i == 3 && v != 1)
          eng_post(EV_UNLATCH, 0);
@@ -1606,7 +1888,7 @@ index 536afd5..42e0953 100644
          fx_all();                                /* instrument (or a layer of another) keeps the sound's FX */
      if (page == PG_MIDI || page == PG_SETUP || page == PG_PLAY) {
          opt_pack();
-@@ -989,17 +927,17 @@ static APART void set_param(int i, int v)
+@@ -989,17 +968,17 @@ static APART void set_param(int i, int v)
      mark_dirty();
  }
  
@@ -1627,7 +1909,7 @@ index 536afd5..42e0953 100644
          set_algo(st.ip[st.inst].algo + d);
          break;
      case H1_ENC_SELECT:
-@@ -1010,7 +948,7 @@ SMALL void h1_encoder(int enc, int d)
+@@ -1010,7 +989,7 @@ SMALL void h1_encoder(int enc, int d)
              set_inst_vol(INST_VOL(st.inst) + accel(enc, d));
          } else if (step_cursor_live())
              eng_post(EV_STEP_MOVE, iclamp(d, -100, 100) + 128);
@@ -1636,7 +1918,7 @@ index 536afd5..42e0953 100644
              set_tempo(st.glo[0] + accel(enc, d));
          else
              goto_page(page + (d > 0 ? 1 : -1));
-@@ -1021,6 +959,9 @@ SMALL void h1_encoder(int enc, int d)
+@@ -1021,6 +1000,9 @@ SMALL void h1_encoder(int enc, int d)
              set_knob(i, KNOBS_NOW(st.inst)[i] + accel(enc, d));
          else {
              const ParamDef *p = page_param(page, i);
@@ -1646,7 +1928,7 @@ index 536afd5..42e0953 100644
              int step = p->kind == PK_ENUM || (p->kind == PK_INT && p->max - p->min < 16) ? d : accel(enc, d);
              set_param(i, *page_value(page, i) + step);
          }
-@@ -1043,11 +984,11 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+@@ -1043,11 +1025,11 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
      d[0] = 0;
      tx = d;
      switch (enc) {
@@ -1662,7 +1944,7 @@ index 536afd5..42e0953 100644
          break;
      case H1_ENC_SELECT:
          if ((btn_held & (1u << H1_BTN_EDIT)) && btn_fired[H1_BTN_EDIT]) {     /* (held, not on its way to a tap) */
-@@ -1056,18 +997,22 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+@@ -1056,18 +1038,22 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
          } else if (step_cursor_live()) {
              v = seq.cursor + 1; a = 1; b = seq.nsteps; nm = "STEP";
              put_i(d, v);
@@ -1678,17 +1960,18 @@ index 536afd5..42e0953 100644
      default: {
          int i = enc - H1_ENC_K1;
          if (page == PG_HOME) {
-             v = KNOBS_NOW(st.inst)[i]; b = 100; nm = insts[st.inst]->knob[i];
+-            v = KNOBS_NOW(st.inst)[i]; b = 100; nm = insts[st.inst]->knob[i];
 -            put_i(d, v);
++            v = KNOBS_NOW(st.inst)[i]; b = 100; nm = knob_label(i);
 +            if(st.inst==INST_DUB && i==0) put_s(put_i(d,(int)dub_max(v*0.01f))," HZ");
 +            else if(st.inst==INST_DUB && i==1 && v==0)put_s(d,"MANUAL");
 +            else if(st.inst==INST_DUB && i==1)put_s(put_i(d,(int)(dub_rate(v*0.01f)*10)), " X0.1HZ");
-+            else if(st.inst==INST_SURGE && i<2)put_s(put_i(d,(int)(surge_time(v*0.01f,i)*1000))," MS");
++            else if(st.inst==INST_SURGE && (i==1 || (i==0 && (st.ip[st.inst].algo<2 || st.ip[st.inst].algo==5 || st.ip[st.inst].algo==7))))put_s(put_i(d,(int)(surge_time(v*0.01f,i)*1000))," MS");
 +            else put_i(d, v);
          } else {
              const ParamDef *p = page_param(page, i);
              v = *page_value(page, i); a = p->min; b = p->max; nm = p->name;
-@@ -1088,12 +1033,12 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1088,12 +1074,12 @@ SMALL void h1_control_set(int enc, int v)
      if (enc < 0 || enc >= H1_NENC)
          return;
      switch (enc) {
@@ -1703,7 +1986,7 @@ index 536afd5..42e0953 100644
      case H1_ENC_SELECT:
          if (btn_held & (1u << H1_BTN_EDIT)) {
              btn_fired[H1_BTN_EDIT] = 1;
-@@ -1105,11 +1050,11 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1105,11 +1091,11 @@ SMALL void h1_control_set(int enc, int v)
                  eng_post(EV_STEP_MOVE, dlt + 128);
                  seq.cursor += dlt;               /* (until the engine says so itself) */
              }
@@ -1717,7 +2000,7 @@ index 536afd5..42e0953 100644
          break;
      default:
          if (page == PG_HOME) {
-@@ -1124,21 +1069,20 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1124,21 +1110,20 @@ SMALL void h1_control_set(int enc, int v)
  /* ---- palette ---------------------------------------------------------------------------- */
  static APART void build_palette(void)
  {
@@ -1753,7 +2036,7 @@ index 536afd5..42e0953 100644
  }
  
  /* ---- drawing ---------------------------------------------------------------------------- */
-@@ -1171,7 +1115,7 @@ static void draw_name(void)
+@@ -1171,7 +1156,7 @@ static void draw_name(void)
      g_dim(1.0f);
  }
  
@@ -1762,7 +2045,7 @@ index 536afd5..42e0953 100644
  {
      fit_text(120.0f, 92.0f, insts[st.inst]->name, 40.0f, 200.0f, 0.9f);
      fit_text(120.0f, 146.0f, insts[st.inst]->algo[st.ip[st.inst].algo], 14.0f, 200.0f, 0.5f);
-@@ -1182,17 +1126,18 @@ static void draw_hud(void)
+@@ -1182,17 +1167,18 @@ static void draw_hud(void)
      const InstDef *in = insts[st.inst];
      int i;
      for (i = 0; i < 4; i++) {
@@ -1778,12 +2061,13 @@ index 536afd5..42e0953 100644
          g_dim(a);
          g_line(x0, 7.0f, x0 + w, 7.0f, 2.0f, 0.3f);
          g_line(x0, 7.0f, x0 + w * v, 7.0f, 4.0f, 1.0f);
-         fit_text(x0 + w * 0.5f, 15.0f, in->knob[i], 10.0f, w, 1.0f);
+-        fit_text(x0 + w * 0.5f, 15.0f, in->knob[i], 10.0f, w, 1.0f);
++        fit_text(x0 + w * 0.5f, 15.0f, knob_label(i), 10.0f, w, 1.0f);
 +        {const char *vtext;h1_control(H1_ENC_K1+i,0,0,0,&vtext);fit_text(x0+w*0.5f,28,vtext,8,w,0.78f);}
          g_dim(1.0f);
      }
  }
-@@ -1362,43 +1307,24 @@ static void draw_page(void)
+@@ -1362,43 +1348,21 @@ static void draw_page(void)
      char buf[28];
      int i, j;
      f32 intro = ease_out(page_t / 0.22f);
@@ -1816,6 +2100,11 @@ index 536afd5..42e0953 100644
 -                g_disc(x + wd[i] - 11.0f, 47.0f, 1.2f, 0.35f * intro);
 -            }
 -            x += wd[i];
+-        }
+-        g_mode(G_PAINT);                         /* a margin each side, as the page's other text keeps */
+-        g_rect(0.0f, 40.0f, 11.0f, 14.0f, 0.0f);
+-        g_rect(229.0f, 40.0f, 11.0f, 14.0f, 0.0f);
+-        g_mode(G_MAX);
 +    if(page>=PG_COLOR && page<=PG_VERB){
 +        g_text(12,8,"FX",13,2,1,0);
 +        const char *tabs[]={"COLOR","MOTION","ECHO","REVERB"};
@@ -1825,25 +2114,18 @@ index 536afd5..42e0953 100644
 +    if(page==PG_SEQ)g_text(13,43,"SEQ: RANDOM / HOLD: MUTATE",8,1,0.6f,0);
 +    if(page==PG_MACRO)g_text(13,43,"REC: MOMENTARY",8,1,0.6f,0);
 +    {
-+        int fx = page >= PG_COLOR;
-+        int first = fx ? PG_COLOR : PG_KEYS;
-+        int last = fx ? PG_VERB : PG_SYNC;
-+        for (i = first; i <= last; ++i) {
-+            int k = i - first;
-+            rsquare((fx ? 187.0f : 165.0f) + (k % 6) * 11.0f,
-+                    12.0f + (k / 6) * 11.0f, 8.0f, i == page ? 1.0f : 0.22f);
-         }
--        g_mode(G_PAINT);                         /* a margin each side, as the page's other text keeps */
--        g_rect(0.0f, 40.0f, 11.0f, 14.0f, 0.0f);
--        g_rect(229.0f, 40.0f, 11.0f, 14.0f, 0.0f);
--        g_mode(G_MAX);
++        int first=PG_KEYS,last=PG_SYNC,idx=page-first;
++        if(page>=PG_COLOR&&page<=PG_VERB){first=PG_COLOR;last=PG_VERB;idx=page-first;}
++        if(page==PG_ARP||page==PG_STRUM){first=0;last=1;idx=page==PG_STRUM;}
++        if(page==PG_LFO||page==PG_LFO2||page==PG_MATRIX){first=0;last=2;idx=page==PG_LFO?0:page==PG_LFO2?1:2;}
++        for(int k=0;k<=last-first;k++)rsquare(229-((last-first<6?last-first:5)-k%6)*11,12+k/6*11,8,k==idx?1:.22f);
      }
 -    for (i = 1; i < PG_BUTTONS; i++)             /* the panel's two rows of six: a square where a button has a page */
 -        rsquare(165.0f + (f32)PAGE_AT[i][0] * 11.0f, 12.0f + (f32)PAGE_AT[i][1] * 11.0f, 8.0f, i == page ? 1.0f : 0.3f);
      for (i = 0; i < 4; i++) {
          const ParamDef *p = page_param(page, i);
          f32 cx = 30.0f + (f32)i * 60.0f;
-@@ -1448,7 +1374,7 @@ void ui_frame(uint32_t now_ms)
+@@ -1448,7 +1412,7 @@ void ui_frame(uint32_t now_ms)
      last_ms = now;
      frame_n++;
      tsec += dt;
@@ -1852,23 +2134,21 @@ index 536afd5..42e0953 100644
  
      eng_snapshot(&vis);
      eng_seq_info(&seq);
-@@ -1495,33 +1421,35 @@ void ui_frame(uint32_t now_ms)
+@@ -1495,26 +1459,19 @@ void ui_frame(uint32_t now_ms)
      g_dim(1.0f);
      g_origin(0.0f, 0.0f);
      if (page == PG_HOME) {
-+        /* DUB is a procedural scene, drawn at the native panel resolution. */
-+        if(st.inst==INST_DUB) {
-+            f32 dim=name_t<.55f?.32f:.32f+.68f*smooth01((name_t-.55f)/.4f);
-+            art_dub_draw(&vis,!opt[OPT_ANIM],dim);
-+        } else if(!opt[OPT_ANIM] && name_t>.95f) art_detail(&vis,st.inst);
-         /* the art sits back while the name is up, then comes forward */
+-        /* the art sits back while the name is up, then comes forward */
 -        g_dim(name_t < 0.55f ? 0.3f : 0.3f + 0.7f * smooth01((name_t - 0.55f) / 0.4f));
 -        if (opt[OPT_ANIM])                       /* SETUP ANIM OFF: no picture, the name and the algorithm still */
 -            draw_still();
 -        else
 -            insts[st.inst]->draw(&vis);
 -        g_dim(1.0f);
-+        /* UI is drawn into the intensity framebuffer first; composite the indexed artwork below. */
++        f32 dim=name_t<.55f?.29f:.29f+.71f*smooth01((name_t-.55f)/.4f);
++        art_scene(&vis,st.inst,!opt[OPT_ANIM],dim);
++        g_mode(G_PAINT);
++        for(int k=0;k<4;k++)if(knob_touch[k]<1.4f)g_rect(60*k,0,60,41,0);
          g_mode(G_MAX);
          g_origin(0.0f, 0.0f);
          draw_hud();
@@ -1883,13 +2163,9 @@ index 536afd5..42e0953 100644
 -    if (layview_on())
 -        draw_layview();
      draw_volume(dt);
-+    if(page==PG_HOME && st.inst!=INST_DUB) {
-+        int mask=0;for(i=0;i<4;i++)if(knob_touch[i]<1.4f)mask|=1<<i;
-+        art_composite(&vis,st.inst,!opt[OPT_ANIM],mask,name_t<.85f);
-+    }
      vis.fresh = 0;
      vis.enter += dt;
- }
+@@ -1522,6 +1479,8 @@ void ui_frame(uint32_t now_ms)
  
  SMALL void ui_init(void)
  {
@@ -1898,7 +2174,7 @@ index 536afd5..42e0953 100644
      vis.fresh = 1;
      vis.algo = vis.algo_prev = st.ip[st.inst].algo;
      vis.algo_t = 1.0f;
-@@ -1696,12 +1624,18 @@ uint32_t h1_button_leds(void)
+@@ -1696,12 +1655,20 @@ uint32_t h1_button_leds(void)
      static const int8_t PAGE_BTN[PG_BUTTONS] = {H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ};
      uint32_t m = 0;
      int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
@@ -1911,7 +2187,9 @@ index 536afd5..42e0953 100644
 +    else if (page != PG_HOME && page < PG_BUTTONS)
          m |= 1u << PAGE_BTN[page];
 -    if (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f))
-+    if (strum || (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f)))
++    if (page==PG_LFO2||page==PG_MATRIX)m|=1u<<H1_BTN_LFO;
++    if(vis.beat<.12f)m|=1u<<H1_BTN_SAVE;
++    if (page==PG_STRUM || st.strum[0] || (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f)))
          m |= 1u << H1_BTN_ARP;
      if (st.hud) m |= 1u << H1_BTN_EDIT;
 -    if (st.keys[3]) m |= 1u << H1_BTN_SEL;
@@ -1929,7 +2207,7 @@ index 5f3eda9..8d0b291 100644
  #endif
  #ifndef H1_SOURCE_URL
 -#define H1_SOURCE_URL "https://github.com/jakehandy/h1"
-+#define H1_SOURCE_URL "https://github.com/cxsta13/anomaly-os/tree/h1-alpha"
++#define H1_SOURCE_URL "https://github.com/cxsta13/anomaly-os/tree/h1-vintage"
  #endif
  
  /* ---- the ABI's two structs, laid out as fm1core.h (ABI 6) lays them out ---------------------- */
