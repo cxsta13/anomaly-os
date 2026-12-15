@@ -24,6 +24,7 @@ jobs:
           rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
       - name: Install build dependencies
         run: |
+          python3 -m pip install --break-system-packages Pillow
           sudo apt-get update -qq
           sudo apt-get install -y -qq libfribidi0
       - name: JieLi Linux toolchain

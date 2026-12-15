@@ -1,3 +1,16 @@
+diff --git a/app/app.c b/app/app.c
+index 63aa56e..91dfcdb 100644
+--- a/app/app.c
++++ b/app/app.c
+@@ -149,6 +149,8 @@ static void usb_news(void)
+ 
+ static void input(void)
+ {
++    extern void performance_tick(uint32_t);
++    performance_tick(plat_ms());
+     uint32_t keys = plat_keys(), btn = plat_buttons(), k;
+     for (k = 0; k < NKEYS; k++)
+         if ((keys ^ keys_was) >> k & 1u)
 diff --git a/core/art.c b/core/art.c
 new file mode 100644
 index 0000000..ea891aa
@@ -684,7 +697,7 @@ index 572802b..a682203 100644
      eng_init(0);
 diff --git a/core/inst_anomaly.c b/core/inst_anomaly.c
 new file mode 100644
-index 0000000..85c7cba
+index 0000000..8c6df46
 --- /dev/null
 +++ b/core/inst_anomaly.c
 @@ -0,0 +1,150 @@
@@ -750,7 +763,7 @@ index 0000000..85c7cba
 +            f32 f=base*exp2fx(.3f+4.7f*t);
 +            if(a!=1){ph[0]=fractf(ph[0]+f*h);
 +            ph[1]=fractf(ph[1]+f*(1.007f+.015f*air)*h);
-+            ph[2]=fractf(ph[2]+h*(1+18*t));}
++            ph[2]=fractf(ph[2]+h*(1+18*t));}}
 +            s[5]+=(.006f+.65f*t)*(z-s[5]);
 +            f32 lift=.45f*(tsin(ph[0])+tsin(ph[1]))+.16f*tsin(ph[2]);
 +            if(a==1){
@@ -1282,7 +1295,7 @@ index d092731..e072896 100644
      }
  
 diff --git a/core/ui.c b/core/ui.c
-index 536afd5..07f4069 100644
+index 536afd5..cc7c519 100644
 --- a/core/ui.c
 +++ b/core/ui.c
 @@ -4,8 +4,8 @@
@@ -2125,16 +2138,19 @@ index 536afd5..07f4069 100644
      for (i = 0; i < 4; i++) {
          const ParamDef *p = page_param(page, i);
          f32 cx = 30.0f + (f32)i * 60.0f;
-@@ -1448,7 +1412,7 @@ void ui_frame(uint32_t now_ms)
-     last_ms = now;
-     frame_n++;
-     tsec += dt;
--    holds();
-+    holds(); strum_step();
+@@ -1437,6 +1401,11 @@ static void draw_page(void)
+     }
+ }
  
-     eng_snapshot(&vis);
-     eng_seq_info(&seq);
-@@ -1495,26 +1459,19 @@ void ui_frame(uint32_t now_ms)
++/* Keep tap timestamps and chord scheduling independent of the LCD refresh. */
++void performance_tick(uint32_t ms){
++    now=ms;
++    strum_step();
++}
+ void ui_frame(uint32_t now_ms)
+ {
+     f32 dt;
+@@ -1495,26 +1464,19 @@ void ui_frame(uint32_t now_ms)
      g_dim(1.0f);
      g_origin(0.0f, 0.0f);
      if (page == PG_HOME) {
@@ -2165,7 +2181,7 @@ index 536afd5..07f4069 100644
      draw_volume(dt);
      vis.fresh = 0;
      vis.enter += dt;
-@@ -1522,6 +1479,8 @@ void ui_frame(uint32_t now_ms)
+@@ -1522,6 +1484,8 @@ void ui_frame(uint32_t now_ms)
  
  SMALL void ui_init(void)
  {
@@ -2174,7 +2190,7 @@ index 536afd5..07f4069 100644
      vis.fresh = 1;
      vis.algo = vis.algo_prev = st.ip[st.inst].algo;
      vis.algo_t = 1.0f;
-@@ -1696,12 +1655,20 @@ uint32_t h1_button_leds(void)
+@@ -1696,12 +1660,20 @@ uint32_t h1_button_leds(void)
      static const int8_t PAGE_BTN[PG_BUTTONS] = {H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ};
      uint32_t m = 0;
      int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
@@ -2199,7 +2215,7 @@ index 536afd5..07f4069 100644
      if (s == LOOP_REC || s == LOOP_DUB || (s == LOOP_ARMED && blink)) m |= 1u << H1_BTN_REC;
      if (seq.mode == SEQ_STEP) {
 diff --git a/port/rfm1/rfm1.c b/port/rfm1/rfm1.c
-index 5f3eda9..8d0b291 100644
+index 5f3eda9..5ef1def 100644
 --- a/port/rfm1/rfm1.c
 +++ b/port/rfm1/rfm1.c
 @@ -42,7 +42,7 @@ void *memmove(void *d, const void *s, size_t_ n)
@@ -2237,7 +2253,25 @@ index 5f3eda9..8d0b291 100644
      link_bytes = h1_present(blit);
      if (link_bytes)
          panel.lcd_writes++;
-@@ -367,7 +363,7 @@ static void put_str(char *buf, uint32_t n, const char *s)
+@@ -318,6 +314,8 @@ static void c_tick(uint32_t ms)
+ {
+     if (!booted) return;
+     ms_now = ms;
++    extern void performance_tick(uint32_t);
++    performance_tick(ms);
+     input();
+ }
+ static void c_frame(void)
+@@ -353,7 +351,7 @@ static void c_audio(int16_t *out, uint32_t frames)
+ static int c_midi_in(uint32_t pkt)
+ {
+     uint32_t cin = pkt & 0xFu;
+-    if (cin >= 0x8u && cin <= 0xEu)
++    if ((cin >= 0x8u && cin <= 0xEu) || ((pkt>>8)&255u)==0xf8u)
+         h1_midi((uint8_t)(pkt >> 8), (uint8_t)(pkt >> 16), (uint8_t)(pkt >> 24));
+     return 1;
+ }
+@@ -367,7 +365,7 @@ static void put_str(char *buf, uint32_t n, const char *s)
      while (s[i] && i + 1 < n) { buf[i] = s[i]; i++; }
      buf[i] = 0;
  }
@@ -2246,15 +2280,17 @@ index 5f3eda9..8d0b291 100644
  static void c_shutdown(void)
  {
      if (booted && h1_state_dirty()) state_out();
-@@ -376,7 +372,7 @@ static void c_shutdown(void)
+@@ -376,8 +374,8 @@ static void c_shutdown(void)
  static int c_halted(void) { return 0; }
  
  static const core_t core = {
 -    ABI, "h1", "h1", H1_RELEASE, H1_SOURCE_URL, "h1", "MIT", 0, FLASH_SIZE,
+-    {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"},
 +    ABI, "anomaly", "ANOMALY", H1_RELEASE, H1_SOURCE_URL, "anomaly", "MIT", 0, FLASH_SIZE,
-     {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"},
++    {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "TAP", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"},
      0, 0, &panel, &KEYMAP[0][0],
      c_options, c_boot_options, c_init, c_tick, c_frame, c_idle, c_audio, c_midi_in, c_midi_out_take, c_dump,
+     c_stats, c_ui_info, c_shutdown, c_halted, c_flash_stage, c_flash, c_flash_dirty, c_flash_sync, 0, 0,
 diff --git a/tools/build_rfm1.sh b/tools/build_rfm1.sh
 index ccac8d5..693efeb 100755
 --- a/tools/build_rfm1.sh
