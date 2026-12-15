@@ -40,7 +40,7 @@ static void line(AnRect r,int x1,int y1,int x2,int y2,uint16_t c){
 static void panel(AnRect r,const AnView*v){
  const AnDSP*d=v->dsp;char b[20];
  r(0,0,240,240,BG);txt(r,"ANOMALY",9,8,2,INK);
- txt(r,an_families[v->bank],110,7,1,RED);number(b,v->slot+1);txt(r,b,110,17,1,RED);txt(r,v->bank>=8?"SYNTH":"SFX",124,17,1,INK);
+ txt(r,((const char*[]){"DUB SIREN","UFO","SURGE","CHROMA"})[v->bank],110,7,1,RED);number(b,v->slot+1);txt(r,b,110,17,1,RED);txt(r,v->bank==3?an_families[d->engine/6]:"SFX",128,17,1,INK);
  number(b,d->bpm);txt(r,b,191,7,1,INK);txt(r,"BPM",191,17,1,INK);
  r(9,28,222,1,SAGE);txt(r,an_pages[v->page],9,35,1,INK);
  int z=len(v->name)>18?1:2;int w=len(v->name)*6*z;txt(r,v->name,(240-w)/2,48,z,INK);
@@ -51,24 +51,29 @@ void an_draw(AnRect r,const AnView*v,int full){
  r(0,67,240,76,BG);
  if(v->page==AN_MAIN){
   for(int i=0;i<18;i++)r(13+(i*71+17)%214,70+(i*37+4)%58,i%5==0?2:1,i%5==0?2:1,SAGE);
-  int f=e/6,k=e%6;
+  int f=an_family(e),k=e%6;
   if(f==0){sprite(r,0,84,70+bob,4);for(int j=0;j<3;j++){int ext=j*10+(hot?phase:0);r(70-ext,80+j*9,3,8,hot?RED:SAGE);r(167+ext,80+j*9,3,8,hot?RED:SAGE);}}
   else if(f==1){sprite(r,k==1||k==3?2:k==4?4:1,78,69+bob,4);for(int j=0;j<5;j++)r(163+j*10,102+j%3,6,hot?4:2,hot?RED:SAGE);}
-  else if(f==2){sprite(r,3,78,69,4);for(int j=0;j<4;j++)r(160+j*8,74-j*2,2,hot?12:6,hot?RED:SAGE);}
-  else if(f==3){for(int j=0;j<3;j++){int x=72+j*36,y=79+j%2*10;r(x,y,30,30,INK);r(x+6,y+6,18,18,SAGE);r(x+11,y+11,8,8,hot?RED:INK);for(int h=0;h<4;h++){r(x+h*8,y-4,4,4,INK);r(x+h*8,y+30,4,4,INK);}}r(69,121,105,5,INK);}
-  else if(f==4){r(72,73,96,53,INK);r(77,78,86,43,SAGE);for(int j=0;j<14;j++){int y=79+((j*17+phase*7)%38);r(79+j*6,y,6,2,hot?RED:INK);}r(105,126,30,4,INK);}
-  else if(f==5){sprite(r,5,84,70+bob,4);for(int j=0;j<4;j++){r(58+j*4,90+j*5,12,2,SAGE);r(171-j*4,90+j*5,12,2,hot?RED:SAGE);}}
-  else if(f==6){int cx=120,cy=104;for(int j=0;j<8;j++){int dx=(j%3-1)*(18+(hot?phase:0)),dy=(j/3-1)*18;line(r,cx,cy,cx+dx*2,cy+dy,hot?RED:INK);}sprite(r,4,84,72,3);}
-  else if(f==7){r(91,79+bob,58,37,INK);r(98,73+bob,44,7,INK);r(102,90+bob,8,8,RED);r(130,90+bob,8,8,RED);for(int j=0;j<5;j++){line(r,95+j*12,116+bob,86+j*16,133-(j%2)*6,INK);}}
-  else {r(53,80,134,47,INK);r(58,85,124,26,SAGE);for(int j=0;j<9;j++){r(58+j*14,114,12,11,BG);if(j%3!=0)r(68+j*14,114,7,6,INK);}for(int j=0;j<114;j++){int y=f==8?(j%26<13?j%13:12-j%13):f==9?((j%24)*(24-j%24)/12):((j*17+phase*3)%13);r(62+j,105-y,1,2,hot?RED:INK);}}
+  else if(f==2){
+   int energy=d->surge_energy*58/32767;int x=22,y=132;
+   line(r,x,y,112,77,SAGE);line(r,112,77,218,y,SAGE);
+   if(d->surge_stage==1){line(r,x,y,x+90*energy/58,y-energy,RED);}
+   else if(d->surge_stage==2){line(r,112,77,112+106*(32767-d->surge_energy)/32767,132-d->surge_energy*55/32767,RED);}
+   sprite(r,4,99,77,2);txt(r,d->surge_stage==1?"RISING":d->surge_stage==2?"IMPACT":"HOLD / RELEASE",9,69,1,RED);
+  }else{
+   r(53,80,134,47,INK);r(58,85,124,26,SAGE);
+   for(int j=0;j<9;j++){r(58+j*14,114,12,11,BG);if(j%3!=0)r(68+j*14,114,7,6,INK);}
+   for(int j=0;j<114;j++){int t=j%24;int y=d->p.wave<35?(t<12?t:24-t):d->p.wave<65?t/2:t<12?12:0;r(62+j,105-y,1,2,hot?RED:INK);}
+   for(int j=0;j<AN_VOICES;j++)r(194,82+j*11,8,8,d->voices[j].stage?RED:SAGE);
+  }
  }else if(v->page==AN_ENV||v->page==AN_MODENV){
   int mod=v->page==AN_MODENV;int x=20,y=133,a=32+(mod?d->p.envattack:d->p.attack)/25,dd=27+(mod?d->p.envdecay:d->p.decay)/45,rel=20+(mod?d->p.envrelease:d->p.release)/65;
   int sus=133-(mod?d->p.envsustain:d->p.sustain)*50/100;int k=x+a+dd;int z=219-rel;if(z<k)z=k;
   if(k>198)k=198;
   if(z>219)z=219;
   line(r,x,y,x+a,78,RED);line(r,x+a,78,k,sus,RED);line(r,k,sus,z,sus,RED);line(r,z,sus,219,y,RED);
- }else if(v->page==AN_LFO1||v->page==AN_LFO2||v->page==AN_OSC){
-  int sh=v->page==AN_LFO1?d->p.shape:v->page==AN_LFO2?d->p.lfo2shape:(e<6?3:d->p.wave/21);
+ }else if(v->page==AN_LFO1||v->page==AN_LFO2||v->page==AN_OSC||v->page==AN_OSC2){
+  int sh=v->page==AN_LFO1?d->p.shape:v->page==AN_LFO2?d->p.lfo2shape:(e<6?3:(v->page==AN_OSC2?d->p.wave2:d->p.wave)/21);
   for(int j=0;j<192;j++){int t=j%64,y=0;switch(sh){case 0:{int u=t<32?t:63-t;y=(u<16?u:32-u)*(t<32?1:-1);break;}case 1:y=t<32?t-16:48-t;break;case 2:y=t/2-16;break;case 3:y=t<32?14:-14;break;case 4:y=((j/16)*11%29)-14;break;default:y=((j/12)*7%29)-14+(t%12)/3;break;}r(24+j,103-y,2,2,hot?RED:INK);}
   int marker=(int)((v->page==AN_LFO2?d->lfo2:d->lfo)>>24);r(24+marker*192/256,77,2,53,SAGE);
  }else if(v->page==AN_ECHO||v->page==AN_TAPE){
@@ -76,6 +81,14 @@ void an_draw(AnRect r,const AnView*v,int full){
   for(int reel=0;reel<2;reel++){int cx=80+80*reel;for(int j=-23;j<=23;j++)for(int i=-23;i<=23;i++){int radius=i*i+j*j;if(radius<529&&radius>360)r(cx+i,102+j,1,1,INK);if(radius<100)r(cx+i,102+j,1,1,SAGE);}
    int m=hot?phase:0;for(int j=0;j<3;j++)line(r,cx,102,cx+(j==0?m*2-7:j==1?15:-15),102+(j==0?-15:j==1?m:13),RED);}
   line(r,80,126,160,126,INK);
+ }else if(v->page==AN_RISE_SYNC){
+  line(r,25,132,103,78,RED);line(r,103,78,137,78,SAGE);line(r,137,78,215,132,RED);
+  txt(r,"HOLD",35,91,1,INK);txt(r,"RELEASE",152,91,1,INK);
+ }else if(v->page==AN_RACK){
+  const char*labels[]={"COLOR","MOTION","DECAY","SPACE"};int order[3][3]={{0,1,2},{2,1,0},{0,2,1}};
+  for(int j=0;j<4;j++){int x=6+j*58;r(x,87,54,32,INK);txt(r,labels[j==3?3:order[d->p.fxorder][j]],x+4,100,1,BG);if(j<3)r(x+54,101,4,3,RED);}
+ }else if(v->page==AN_VOICE){
+  txt(r,"OSC 1  OSC 2  SUB",48,78,1,INK);line(r,52,90,120,107,SAGE);line(r,120,90,120,107,SAGE);line(r,188,90,120,107,SAGE);r(90,107,60,22,INK);txt(r,"FILTER",101,115,1,BG);
  }else if(v->page==AN_CLOCK){
   for(int j=0;j<4;j++){int xx=30+j*51;r(xx,90,26,26,SAGE);if((v->ms/((uint32_t)60000/d->bpm))%4==(uint32_t)j)r(xx+4,94,18,18,RED);}
  }else if(v->page==AN_ARP||v->page==AN_ARP2){
@@ -104,8 +117,8 @@ void an_draw(AnRect r,const AnView*v,int full){
   txt(r,an_param_name(v->page,k,e),x,y,1,INK);an_param_text(d,v->page,k,b);
   int z=len(b)>9?1:2;txt(r,b,x,y+11,z,INK);
  }
- r(0,221,240,19,INK);txt(r,v->latch?"LATCH":v->arp?"ARP":v->evolve?"EVOLVE":d->p.oneshot?"ONE SHOT":"GATE",8,226,1,BG);
- txt(r,d->tape?"ECHO":"ECHO OFF",80,226,1,d->tape?BG:SAGE);
+ r(0,221,240,19,INK);txt(r,v->latch?"LATCH":v->arp?"ARP":v->bank==2?"HOLD/REL":d->p.oneshot?"ONE SHOT":"GATE",8,226,1,BG);
+ txt(r,d->tape&&d->p.echo_type?"ECHO":"ECHO OFF",80,226,1,d->tape?BG:SAGE);
  if(d->p.verb)txt(r,an_verbs[d->p.verb],140,226,1,BG);}
  int lev=d->level*23/24500;if(lev>23)lev=23;r(209,228,23,4,SAGE);if(lev>0)r(209,228,lev,4,RED);
 }

@@ -32,34 +32,38 @@ function render(blocks=80){
  let peak=0;let side=0;for(let j=0;j<blocks;j++){e.rfm1_audio(out,128);ms+=3;e.rfm1_tick(ms);if(j%20===0)e.rfm1_frame();const a=new Int16Array(e.memory.buffer,out,256);for(let n=0;n<256;n+=2){peak=Math.max(peak,Math.abs(a[n]),Math.abs(a[n+1]));side+=Math.abs(a[n]-a[n+1]);}}
  assert(peak<=24500);return [peak,side];
 }
-assert.equal(str(e.rfm1_label(22)),'DUB');
+assert.equal(manifest.version,'0.4.0');
+assert.equal(str(e.rfm1_label(0)),'BPM');
+assert.equal(str(e.rfm1_label(1)),'ENGINE');
+assert.equal(str(e.rfm1_label(2)),'PRESET');
+assert.equal(str(e.rfm1_label(22)),'F');
+assert.equal(str(e.rfm1_label(38)),'F#');
 let side=0;
-for (let b=0;b<8;b++){
- press(6,true);keypress(white[b]);assert.equal(render(2)[0],0,'family select must be silent');
- for(let n=0;n<6;n++){
-  press(6,true);const k=white[n+8];mem[panel+48+k]=110;setkeys(1<<k);
-  const [pk,st]=render(92);side+=st;assert(pk>100,'silent FX '+b+':'+n);
-  console.log('SFX',b,n,pk);setkeys(0);
+for(let b=0;b<4;b++){
+ if(b)enc(1,1);
+ for(let n=0;n<(b===3?18:6);n++){
+  press(6,true);if(n)enc(2,1);
+  mem[panel+48+7]=110;setkeys(1<<7);
+  const [pk,st]=render(150);side+=st;assert(pk>100,'silent patch '+b+':'+n);
+  console.log('ENGINE',b,n,pk);setkeys(0);
+  if(b===2)assert(render(50)[0]>100,'SURGE release silent');
  }
 }
-press(6,true);press(11);assert.equal(str(e.rfm1_label(22)),'F');assert.equal(str(e.rfm1_label(38)),'F#');
-for(let b=0;b<3;b++){
- if(b)enc(0,1);
- for(let n=0;n<6;n++){
-  press(6,true);if(n)enc(1,1);mem[panel+48+7]=110;setkeys(1<<7);
-  const [pk,st]=render(180);side+=st;assert(pk>100,'silent synth '+b+':'+n);console.log('SYNTH',b,n,pk);setkeys(0);
- }
-}
-assert(side>0,'reverb stereo side absent');
+assert(side>0,'stereo side absent');
+press(6,true);enc(1,-3); // DUB
+for(let k=0;k<27;k++){press(6,true);mem[panel+48+k]=110;setkeys(1<<k);assert(render(10)[0]>100,'silent key '+k);setkeys(0);}
+enc(1,3); // CHROMA
+press(6,true);setkeys((1<<7)|(1<<11)|(1<<14));assert(render(100)[0]>100,'poly silent');setkeys(0);
 press(6,true);press(8);assert.equal(str(e.rfm1_label(3)),'PATTERN');setkeys((1<<7)|(1<<11)|(1<<14));assert(render(260)[0]>100,'ARP silent');setkeys(0);press(8);press(6,true);assert.equal(render(2)[0],0);
-press(11);assert.equal(str(e.rfm1_label(22)),'DUB');
 press(2);assert.equal(str(e.rfm1_label(3)),'ATTACK');press(2,true);assert.equal(str(e.rfm1_label(3)),'ATTACK');
 press(3);assert.equal(str(e.rfm1_label(3)),'SHAPE');press(3,true);assert.equal(str(e.rfm1_label(3)),'SOURCE');
-press(4,true);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0);assert.equal(str(e.rfm1_label(3)),'TIME');press(0);assert.equal(str(e.rfm1_label(3)),'HEADS');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0,true);assert.equal(str(e.rfm1_label(3)),'BLACK 8');
-const before=e.rfm1_flash_dirty();press(7);assert.equal(e.rfm1_flash_dirty(),before+1);enc(2,5);assert.equal(dv.getInt32(panel+16+6*4,true),0);
+press(4);assert.equal(str(e.rfm1_label(3)),'WAVE 1');press(4);assert.equal(str(e.rfm1_label(3)),'WAVE 2');press(4);assert.equal(str(e.rfm1_label(3)),'MODEL');
+press(4,true);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0);assert.equal(str(e.rfm1_label(3)),'TIME');press(0);assert.equal(str(e.rfm1_label(3)),'HEADS');press(0);assert.equal(str(e.rfm1_label(3)),'TYPE');press(0,true);assert.equal(str(e.rfm1_label(3)),'ORDER');
+const before=e.rfm1_flash_dirty();press(7);assert.equal(e.rfm1_flash_dirty(),before+1);enc(0,5);assert.equal(dv.getInt32(panel+16,true),0);
+press(11);assert.equal(str(e.rfm1_label(3)),'ORDER','REC must do nothing');
 const lcd=new Uint8Array(e.memory.buffer,panel+148,115200);assert(new Set(lcd).size>4,'LCD empty');
 const bmp=Buffer.alloc(15+240*240*3);const header=Buffer.from('P6\n240 240\n255\n');for(let i=0;i<57600;i++){const v=(lcd[2*i]<<8)|lcd[2*i+1];bmp[15+i*3]=((v>>11)&31)*255/31;bmp[16+i*3]=((v>>5)&63)*255/63;bmp[17+i*3]=(v&31)*255/31;}
 fs.writeFileSync('build/rfm1/screen.ppm',Buffer.concat([header,bmp.subarray(15)]));
 press(6,true);assert.equal(render(3)[0],0,'panic not silent');e.rfm1_free(out);
 const x=e.rfm1_alloc(1048576);assert(x>0);e.rfm1_free(x);assert(e.rfm1_alloc(1048576)>0);
-console.log('ABI6, boot, 66 timbres, banks, synth, stereo, ARP, pages, persistence, encoder, screen, panic and allocation PASS.');
+console.log('ABI6, boot, 36 timbres, all 27 keys, SURGE release, banks, synth, stereo, ARP, pages, persistence, encoder, screen, panic and allocation PASS.');

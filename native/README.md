@@ -1,41 +1,41 @@
-# ANOMALY OS 0.3.0 — performance sound terminal
+# ANOMALY OS 0.4.0 — RemoteFM1 alpha
 
-RemoteFM1 alpha, native-first original fixed-point synthesis, not a physical FM-1 package. No capture/recorder, tracks, sample library or rhythm sequencer.
+Original instrument for real-time vintage sci-fi/dub effects and analog-style synth.
+No sampled assets, capture, motion recorder or sequencer. Not physical FM1 firmware.
+Japanese Radio palette and original reactive pixel art. Four engines, 36 factory patches.
 
-## Two modes
-REC (tap) switches SFX / SYNTH. Hold REC in synth for ANOMALY.
-- SFX: white keys 1–8 select DUB, COSMIC, SIGNAL, MACHINE, GLITCH, VOID, IMPACT, BIO without triggering new audio. White 9–14 trigger six timbres in the selected family; 15 HOLD, 16 momentary ANOMALY. Black 1–7 pitch +/- rate x2/half, S&H, ring, drive; black 8–11 default throw/freeze/verb throw/tape stop; assign per preset with long FX. 
-- SYNTH: all 27 keys chromatic (F3 through G5 at default octave), 3 families ANALOG, ETHEREAL, EXPERIMENTAL, 6 patches per family. Monophonic; velocity, portamento, two wavetable oscillators, sub and noise. External MIDI notes outside panel range supported in synth. Pressure routing uses host key_lean and MIDI channel pressure if delivered by host.
-- SELECT encoder = family; ALGORITHM = timbre; PRESETS = BPM. Four knobs edit displayed contextual parameters. MASTER global. OCT +/- octave in synth, frequency x2/half in SFX. Hold for momentary octave modulation.
+## Load
 
-## Buttons (short / long ~450 ms)
-| Button | Short | Long |
-|---|---|---|
-| FX | ECHO / TAPE / REVERB / INSERT / DIRT | PERF FX / INSERT |
-| SEL | Next family | Favorites |
-| ENV | ADSR / MOD ENV | MOD ENV |
-| LFO | LFO1 / LFO2 / CLOCK | MATRIX1 / MATRIX2 |
-| EDIT | OSC / FILTER | FILTER |
-| GLO | Tap tempo | CLOCK / SYSTEM |
-| HOME | Perform | Panic |
-| SAVE | Save all (or confirm copy / assign favorite) | Save As (copy settings) |
-| ARP | Toggle arp and open settings | ARP ADV / ARP |
-| SEQ | Mutate | Generate |
-| PLAY | Trigger chosen FX / reference note | Latch |
-| REC | SFX / SYNTH | ANOMALY in SYNTH |
-| OCT -/+ | Octave | Momentary pitch +/- |
+Extract anomaly-0.4.0.rfm1 from the Actions ZIP. In RemoteFM1, select Add firmware file and import the extracted file. Older 0.3 saved patches have a different schema; the new build starts with its own factory patches. Save edits with SAVE.
 
-Hold SEL while tapping SEQ to toggle Evolve; long SEL enters favorites browser, SELECT or K1 chooses favorite slot; PLAY recalls and SAVE assigns the current timbre. SAVE long opens 'copy parameters' screen; SELECT or K1 chooses destination family, ALGORITHM or K2 slot, SAVE confirms; target keeps its family/variant oscillator algorithm. SAVE persistence format changed from 0.2 (older saves not loaded); all 66 current patches retained in RAM and explicitly saved to host flash. No hardware installation.
+## Controls
+| Control | Function |
+|---|---|
+| SELECT | BPM (40–240), on every page |
+| ALGORITHM | DUB SIREN / UFO / SURGE / CHROMA |
+| PRESETS | Preset within selected engine |
+| K1–K4 | Edit four parameters on current page |
+| 27 keys | Sound only, chromatic pitch for DUB/UFO/CHROMA; register influences SURGE |
+| FX short | COLOR → MOTION → ECHO → TAPE → REVERB → DECAY → RACK → INSERT |
+| FX hold | FX RACK (effect order and echo model) |
+| SEL | CLOCK; on SURGE, rise/fall sync |
+| ENV | Amplitude ADSR / filter envelope |
+| LFO short / hold | LFO1/LFO2; matrix 1/2 |
+| EDIT short | OSC; CHROMA: OSC1 → OSC2 → VOICE → FILTER |
+| EDIT hold | Filter |
+| GLO short / hold | Tap tempo / Clock or System page |
+| HOME short / hold | Performance / panic (stop all sound and tails) |
+| SAVE | Save all edited patch parameters |
+| ARP short / hold | CHROMA arp on/off / arp settings pages |
+| SEQ (DIRT) short / hold | Dirt parameters / restore current factory patch |
+| PLAY short / hold | Audition; hold toggles latch (not SURGE) |
+| REC | Unassigned |
+| OCT +/- | Octave (hold: momentary pitch shift in SFX) |
 
-## DSP
-Eleven families, 66 original presets; generated from genpresets.py. Dub pulse-width oscillator, six free-frequency siren presets. Other families share two bandlimited wavetable oscillators with mode-dependent FM/ring/noise/pulse/feedback/dual band formants; this is a compact procedural approximation, not circuit-accurate emulation. Synth notes are chromatic; ADSR, modulation ADSR, four filter modes, bounded resonance (not self-oscillating), sub, glide. Two LFOs and two extra matrix routes from LFOs, envelope, velocity and pressure; target pitch, rate, tone, amp, morph, echo feedback, reverb mix, insert amount. Ten LFO shapes incl Bernoulli/chaos/exp/burst approximations; free or rhythmic sync. ANOMALY slews pitch, morph, rate, feedback, effects, drive up and back without destructive patch edits. Mutate/generate edit parameters; Evolve periodically produces small changes. 
-Dedicated shared tape echo (three heads, sync, wear/wow/flutter, longest 1.48s). Spring/plate/hall lightweight algorithmic reverb, stereo decorrelation; reverb type change clears its old tail, delay line survives timbre changes. One extra shared insert at a time: ring, approximate frequency shift, bitcrush, sample rate reduction, comb, resonator, segmented reverse delay, phaser, short stutter, octave-up shimmer approximation, sweep, chaos. Stutter internal line is not a capture feature. Assignable four black keys offer throws, reverse, stutter and other momentary mods. Audio synthesis 44.1 kHz, delay/reverb 22.05 kHz. Output limited.
-ARP sample clock: up/down/up-down/random/as-played/Turing-like, 1/4, 1/8, 1/16, 1/32, 1/8 triplet, gate, swing, probability, ratchet, octave span in synth, latch. SFX arp steps through held timbre keys; takes a snapshot of ARP settings on enable, edit ARP page to update. Tap/BPM/MIDI clock tempo, MIDI start resets step and stop releases. External clock phase accuracy beyond this not verified.
+DUB SIREN and UFO preserve patch parameters from v0.3 with continuously modulated pitch. SURGE (six patches) rises immediately, reaches a plateau, and stays there until release; release triggers a transient and downer with independent fall timing. Set rise/fall on main or SEL sync page; editing free time returns that parameter to FREE. CHROMA (18 patches) has original Poly 5, DCO 60 and Ladder voicings, two morphable oscillators plus sub, selectable mono/legato/4-voice poly, amplitude and filter ADSR, FM, PWM, tuning, glide, filter, two LFOs and modulation matrix. Arp has order, division, gate, swing, octaves, probability, ratchet. No actual recording.
 
-## Build and tests
-```sh
-cc -std=c11 -O2 -Wall -Wextra -fsanitize=undefined native/dsp.c native/params.c native/arp.c native/test.c -o /tmp/anomaly-test
-/tmp/anomaly-test
-bash native/build.sh
-```
-CI compiles WASM with compressed relocations, tests ABI6 and runs original wasm3 0.5.0. Device benchmark and listening tests pending. Core state ~90 KiB, plus patch cache and small arp state; host-only display, flash and arena must not be ported. System page deliberately does not invent CPU measurements. 
+## FX
+COLOR (preamp, tube, fuzz, howl, squash), MOTION (chorus, doubler, vibrato, phaser, tremolo, ring), DECAY (cassette, vinyl, broken, radio, digital), SPACE (tape, BBD, reverse, fracture echo + spring, plate, hall). Three pre-space routings; SPACE always last, echo/reverb independent. INSERT retained for experimental patches; bypassed when MOTION uses the shared short buffer. FX are lightweight original approximations rather than hardware emulations; no convolution. Echo has 1.48-second maximum including tempo sync. Rise/fall and LFO have up to 8-bar subdivisions. No recorded automation. Some controls are engine-specific; SURGE intentionally has its own rise/fall envelopes.
+
+## Build & limits
+Portable 44.1 kHz fixed-point DSP with 22.05 kHz tape/reverb, shared buffers, four compact voices. 92,432 bytes DSP state on native compile, under 96 KiB. Host adapter flash/framebuffer/arena separate. Actual FM1 memory map/CPU not benchmarked. No physical hardware port or flash image. Build with `bash native/build.sh` (clang/wasm-ld); the workflow tests native UB, Node ABI6 and upstream wasm3 0.5.0. No RemoteFM1 app listening test performed by the author.

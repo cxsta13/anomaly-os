@@ -8,5 +8,5 @@ exports=(rfm1_version rfm1_get rfm1_layout rfm1_alloc rfm1_free rfm1_options rfm
 flags=()
 for sym in "${exports[@]}"; do flags+=("-Wl,--export=$sym"); done
 "$CC_WASM" --target=wasm32-unknown-unknown -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -ffp-contract=off -mno-bulk-memory -mno-reference-types -mno-sign-ext -mno-nontrapping-fptoint -nostdlib '-DAN_SOURCE="'"$SOURCE"'"' native/dsp.c native/params.c native/arp.c native/ui.c native/host.c "-Wl,--no-entry,--export-memory,--initial-memory=8388608,--max-memory=8388608,-z,stack-size=65536,--strip-all,--compress-relocations" "${flags[@]}" -o build/rfm1/anomaly.wasm
-python3 native/package.py build/rfm1/anomaly.wasm build/rfm1/anomaly-0.3.0.rfm1 "$SOURCE"
-node native/test-rfm1.mjs build/rfm1/anomaly-0.3.0.rfm1
+python3 native/package.py build/rfm1/anomaly.wasm build/rfm1/anomaly-0.4.0.rfm1 "$SOURCE"
+node native/test-rfm1.mjs build/rfm1/anomaly-0.4.0.rfm1

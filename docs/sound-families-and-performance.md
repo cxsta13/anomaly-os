@@ -37,3 +37,13 @@ BPM/tap/MIDI clock, wavetable, ADSR, LFOs de pitch/rate contínuos, FX por timbr
 
 ## 0.3.0 — implementação experimental RemoteFM1
 Implementados os 66 timbres, modos SFX/SYNTH, novas teclas, arp, macros, filtros, modenv/matrix, insert experimental, reverb estéreo, mutação/evolve/generate, favoritos e novo save. Consulte native/README.md para controles e limites; não flashar no FM1 físico.
+
+
+## 0.4.0 — reorganização aprovada (substitui o layout anterior)
+- Todas as 27 teclas produzem som; SELECT = BPM, ALGORITHM = engine, PRESETS = preset.
+- Quatro engines: DUB SIREN, UFO, SURGE, CHROMA. 36 patches; os 18 de CHROMA pertencem às categorias Analog, Ethereal, Experimental.
+- SURGE cresce enquanto a tecla estiver pressionada; release real inicia impact/crash e descida. Rise, Fall, Impact e Texture por patch, sincronização opcional livre ou musical.
+- CHROMA: 4 vozes (ou mono/legato), 2 osciladores com morph de wavetable, sub, FM, PWM, detune, envelopes de amplitude/filtro, LFO 1/2, matriz, arp. Modelos originais Poly 5, DCO 60 e Ladder inspirados em arquiteturas analógicas; não emulações exatas.
+- FX RACK: COLOR, MOTION, DECAY e SPACE. Três ordens entre os primeiros módulos; SPACE sempre por último. Tape/BBD/reverse/fracture echo e Spring/Plate/Hall independentes; BPM sync dentro do buffer disponível. Efeitos com parâmetros por patch, salvos pelo SAVE.
+- Sem Capture, Motion Rec, sequencer ou samples. REC sem função. SMK37 e SP404 continuam responsáveis por outras tarefas.
+- Versão de teste RemoteFM1; não flashar. CPU/RAM físicos e avaliação auditiva precisam ser verificadas. Preservação de parâmetros originais Dub/Cosmic não garante PCM idêntico em todos os registros.
