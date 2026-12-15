@@ -1,0 +1,1030 @@
+diff --git a/core/fx.c b/core/fx.c
+index bccd826..e9e3542 100644
+--- a/core/fx.c
++++ b/core/fx.c
+@@ -24,6 +24,70 @@ static f32 comb_f[2][NCOMB];
+ static f32 tone_s[2][2], tone_k = 1.0f;
+ static int tone_mode;
+ static f32 SRf = 44100.0f;
++static int16_t motion_buf[2][2048] H1_POOL;
++static uint32_t motion_w, age_rng=0x7412b33u;
++static f32 motion_ph, color_lp[2], age_lp[2], age_hold[2], phase_lp[2][4];
++static int age_count;
++static f32 echo_wow;
++static int previous_inst=-1;
++static f32 spill=0, previous_tgt, previous_fb, previous_wet, previous_room;
++static void rack_pre(f32 *l,f32 *r,f32 bpm){
++    const uint8_t (*q)[4]=st.rack[st.inst];
++    int color=q[0][0],motion=q[1][0],age=q[4][0],j,c;
++    f32 drive=q[0][1]*0.01f, ct=q[0][2]*0.01f,cm=q[0][3]*0.01f;
++    f32 rate=0.07f*exp2fx(q[1][1]*0.075f),depth=q[1][2]*0.01f;
++    f32 worn=q[4][1]*0.01f,nz=q[4][2]*0.01f,am=q[4][3]*0.01f;
++    if(q[1][3])rate=bpm/60.0f*exp2fx((f32)(q[1][1]/17)-3);
++    if(!color&&!motion&&!age)return;
++    for(j=0;j<CTRL;j++){
++        f32 *ch[2]={&l[j],&r[j]},z=0;
++        if(motion)motion_ph=fractf(motion_ph+rate/SRf);
++        if(age)z=noise_s(&age_rng);
++        for(c=0;c<2;c++){
++            f32 x=*ch[c],y=x,a;
++            if(color){
++                a=x*(1+drive*9);
++                switch(color){
++                case 1:y=softclip(a);break;
++                case 2:y=softclip(a+0.18f)-0.15f;break;
++                case 3:y=clampf(a,-0.65f,0.65f);break;
++                case 4:y=2*absf(fractf(a*0.25f+0.25f)*2-1)-1;break;
++                default:y=x/(0.25f+absf(x)*(1+drive*5));break;
++                }
++                color_lp[c]+=(y-color_lp[c])*(0.025f+0.9f*ct);x+=cm*(color_lp[c]-x);
++            }
++            if(motion){
++                f32 wave=tsin(motion_ph+c*0.25f);
++                if(motion==5||motion==6)x*=1-depth*(0.5f+0.5f*wave);
++                else if(motion==2){
++                    int k;f32 tmp=x,coef=0.12f+0.78f*(0.5f+0.5f*wave*depth);
++                    for(k=0;k<4;k++){f32 u=tmp-coef*phase_lp[c][k];tmp=phase_lp[c][k]+coef*u;phase_lp[c][k]=u;}
++                    x+=depth*0.5f*(tmp-x);
++                }else{
++                    f32 d=(motion==4?260:motion==3?75:520)+(motion==3?65:200)*depth*wave;
++                    int di=(int)d;f32 frac=d-di;
++                    f32 p0=motion_buf[c][(motion_w-di)&2047]/32768.0f,p1=motion_buf[c][(motion_w-di-1)&2047]/32768.0f;
++                    y=p0+(p1-p0)*frac;
++                    motion_buf[c][motion_w&2047]=(int16_t)(clampf(x+(motion==3?y*0.38f:0),-0.999f,0.999f)*32767);
++                    x=motion==4? y : x+depth*0.55f*y;
++                }
++            }
++            if(age){
++                age_lp[c]+=(x-age_lp[c])*(0.06f+0.85f*(1-worn));
++                y=age_lp[c];
++                if(age==1)y+=nz*0.025f*z+(z>0.992f?0.12f*nz:0);
++                else if(age==2)y=softclip(y*(1+worn*2))+0.018f*nz*z;
++                else if(age==3)y=(x-age_lp[c])*0.8f+0.022f*nz*z;
++                else if(age==4){f32 scale=8+240*(1-worn);y=(f32)((int)(x*scale))/scale;if(age_count==0)age_hold[c]=y;y=age_hold[c];}
++                else y*=z>0.95f?0.15f:1.0f;
++                x+=am*(y-x);
++            }
++            *ch[c]=x;
++        }
++        motion_w++;age_count=(age_count+1)% (1+(int)(worn*18));
++    }
++}
++
+ 
+ void fx_init(f32 sr)
+ {
+@@ -63,6 +127,8 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+     f32 x, send, fb, tgt, wet, room, t;
+     int n, c, i;
+ 
++    const uint8_t (*rack)[4]=st.rack[st.inst];
++    rack_pre(l,r,bpm);
+     /* TONE */
+     t = (f32)ip->fx[3] * 0.01f;
+     if (t < 0.47f) {
+@@ -97,6 +163,15 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+     send = x * 0.85f;
+     fb = x > 0.0f ? 0.22f + 0.56f * x : 0.0f;
+     tgt = DIV[ip->fx[1] & 7] * 60.0f / bpm * SRf * 0.5f;
++    if(rack[2][0]){
++        f32 k=rack[2][1]*0.01f;
++        tgt=rack[2][3]?DIV[iclamp((int)(k*7.99f),0,7)]*60.0f/bpm*SRf*0.5f:(0.035f+0.68f*k*k)*SRf*0.5f;
++        fb=0.1f+0.79f*rack[2][2]*0.01f;
++    }
++    if(previous_inst!=st.inst && previous_inst>=0 && (absf(echo_lp)>0.00001f||wet_s>0.0005f))spill=1.0f;
++    previous_inst=st.inst;
++    if(spill>0.0001f){tgt=tgt*(1-spill)+previous_tgt*spill;fb=maxf(fb,previous_fb*spill);spill*=0.997f;}
++    else {previous_tgt=tgt;previous_fb=fb;}
+     while (tgt > 15800.0f)
+         tgt *= 0.5f;
+     if (tgt < 24.0f)
+@@ -107,9 +182,12 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+         fb_s += (fb - fb_s) * 0.02f;
+         echo_t += (tgt - echo_t) * 0.0012f;
+         in = (l[n] + r[n] + l[n + 1] + r[n + 1]) * 0.25f * send_s;
+-        tl = echo_read(echo_t);
+-        tr = echo_read(echo_t * 2.0f);
+-        echo_lp += (tr * fb_s - echo_lp) * 0.42f;
++        if(rack[2][0]==1){echo_wow=fractf(echo_wow+0.45f/SRf*2);t=echo_t*(1+0.0035f*tsin(echo_wow));}
++        else t=echo_t;
++        tl = echo_read(t);
++        tr = echo_read(t * 2.0f);
++        if(rack[2][0]==4)tl=0.6f*tl+0.4f*echo_read(t*0.5f);
++        echo_lp += (tr * fb_s - echo_lp) * (rack[2][0]==2?0.15f:rack[2][0]==1?0.24f:0.42f);
+         w = softclip(in + echo_lp) * 32767.0f;
+         echo_buf[echo_w & (ECHO_N - 1u)] = (int16_t)w;
+         echo_w++;
+@@ -125,7 +203,15 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+     x = (f32)ip->fx[2] * 0.01f;
+     wet = x * (0.25f + 0.55f * x);
+     room = 0.74f + 0.235f * x;
+-    if (x <= 0.0f && wet_s < 0.0005f)
++    if(rack[3][0]){
++        x=rack[3][3]*0.01f;wet=x*(0.36f+0.55f*x);
++        room=0.65f+0.32f*rack[3][1]*0.01f;
++        if(rack[3][0]==1)room*=0.92f;
++        if(rack[3][0]==3)room=minf(0.985f,room+0.055f);
++    }
++    if(spill>0.0001f){wet=maxf(wet,previous_wet*spill);room=maxf(room,previous_room*spill);}
++    else {previous_wet=wet;previous_room=room;}
++    if (x <= 0.0f && wet_s < 0.0005f && wet<0.0005f)
+         return;
+     for (n = 0; n < CTRL; n++) {
+         f32 in, o[2];
+@@ -138,7 +224,10 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+                 f32 *b = comb_b[c][i];
+                 uint16_t k = comb_i[c][i];
+                 f32 y = b[k];
+-                comb_f[c][i] = y * 0.68f + comb_f[c][i] * 0.32f;
++                if(rack[3][0]){
++                    f32 damp=0.85f-0.67f*rack[3][2]*0.01f;
++                    comb_f[c][i]=y*damp+comb_f[c][i]*(1-damp);
++                }else comb_f[c][i] = y * 0.68f + comb_f[c][i] * 0.32f;
+                 b[k] = in + comb_f[c][i] * room_s;
+                 if (++k >= comb_n[c][i]) k = 0;
+                 comb_i[c][i] = k;
+diff --git a/core/h1.c b/core/h1.c
+index 572802b..a1e6241 100644
+--- a/core/h1.c
++++ b/core/h1.c
+@@ -14,6 +14,10 @@ static void inst_default(int i)
+ {
+     st.ip[i] = insts[i]->def;
+     knobs_default(i, -1);
++    for(int k=0;k<4;k++) st.macro[i][k]=50;
++    st.macro[i][1]=75; st.macro[i][2]=75;
++    st.perf[i][2]=18; st.perf[i][3]=65;
++    for(int k=0;k<5;k++){st.rack[i][k][1]=45;st.rack[i][k][2]=50;st.rack[i][k][3]=(k==1||k==2)?1:50;}
+     st.ink[i][0] = insts[i]->ink[0];
+     st.ink[i][1] = insts[i]->ink[1];
+     st.ink[i][2] = insts[i]->ink[2];
+@@ -112,7 +116,7 @@ typedef char v4_is_664_bytes[H1_VERSION_4_SIZE == 664u ? 1 : -1];   /* what the
+ typedef char v5_is_920_bytes[H1_VERSION_5_SIZE == 920u ? 1 : -1];   /* must not move with the layout */
+ typedef char v6_is_1880_bytes[H1_VERSION_6_SIZE == 1880u ? 1 : -1];
+ typedef char v8_is_3160_bytes[H1_VERSION_8_SIZE == 3160u ? 1 : -1];
+-typedef char v9_is_3344_bytes[sizeof(H1State) == 3344u ? 1 : -1];
++typedef char v9_is_3344_bytes[sizeof(H1State) == 3792u ? 1 : -1];
+ typedef char old_head_is_the_same[offsetof(H1Old, ip) == offsetof(H1State, ip) ? 1 : -1];
+ typedef char the_slots_hold_the_instruments[NINST <= NSLOT && NSLOT * NALGO < 255 ? 1 : -1];
+ typedef char meta_holds_the_layers[H1_META_N == 6 + 3 * NLAYER ? 1 : -1];
+@@ -171,7 +175,7 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
+     uint8_t *d = (uint8_t *)&st;
+     uint32_t magic = 0, was, n;
+     int i, j, pg, a, had;
+-    if (!blob)
++    if (!blob || size != sizeof st)
+         return -1;
+     was = size == sizeof st ? H1_VERSION : size == H1_VERSION_8_SIZE ? 8u : size == H1_VERSION_6_SIZE ? 6u
+         : size == H1_VERSION_5_SIZE ? 5u : size == H1_VERSION_4_SIZE ? 4u : 0u;
+diff --git a/core/inst_anomaly.c b/core/inst_anomaly.c
+new file mode 100644
+index 0000000..d70af03
+--- /dev/null
++++ b/core/inst_anomaly.c
+@@ -0,0 +1,140 @@
++/* ANOMALY: original performance engines, no samples or allocations. */
++#include "internal.h"
++#include "dsp.h"
++
++static void noop(const Blk *b) {(void)b;}
++static void note(Voice *v,const Blk *b) {
++    int j;
++    for(j=0;j<14;j++) v->s[j]=0;
++    for(j=0;j<6;j++) v->ph[j]=0;
++    v->u[0]=rng_next(&eng_rng)|1u;
++    v->s[0]=mtof((f32)v->note);
++    (void)b;
++}
++f32 dub_max(f32 k) { return 100.0f*exp2fx(5.0f*k); }
++f32 dub_rate(f32 k) { return k<=0.005f ? 0.0f : 0.1f*exp2fx(k*7.3f); }
++static f32 time_knob(f32 x, int sync, f32 bpm) {
++    static const f32 beats[]={0.25f,0.5f,0.75f,1,1.5f,2,3,4,8,16};
++    return sync ? beats[iclamp((int)(x*9.99f),0,9)]*60.0f/bpm : 0.08f*exp2fx(x*7.2f);
++}
++f32 surge_time(f32 k,int which) {return time_knob(k,st.perf[INST_SURGE][which],(f32)st.glo[0]);}
++static void dub(Voice *v,const Blk *b,f32 *out,int n) {
++    f32 base=mtof((f32)v->note), top=maxf(base,dub_max(b->k[0]));
++    f32 rate=dub_rate(b->k[1]), depth=b->k[2], tone=b->k[3];
++    f32 f=v->s[0], lfo=v->ph[1], ph=v->ph[0], rc=clampf(b->isr*(b->algo==1?63.0f:180.0f),0,1);
++    int j;
++    if(st.perf[INST_DUB][0] && rate>0) rate= b->bpm/60.0f * exp2fx((f32)iclamp((int)(b->k[1]*6),0,5)-2);
++    for(j=0;j<n;j++){
++        f32 shape,y,dt;
++        if(rate==0) shape=macro_down?1.0f:0.0f;
++        else if(b->algo==3) shape=lfo>=0.5f?1.0f:0.0f;
++        else if(b->algo==2) shape=0.0f;
++        else if(b->algo==1) shape=1.0f-absf(2.0f*lfo-1.0f);
++        else shape=0.5f-0.5f*tsin(lfo+0.25f);
++        f += (base+(top-base)*shape*depth-f)*rc;
++        dt=minf(f*b->isr,0.42f);
++        y=tsin(ph)+tone*0.22f*tsin(3*ph)+tone*0.11f*tsin(2*ph);
++        if(b->algo==2) y=tsin(ph);
++        y=softclip(y*(1.0f+1.8f*tone));
++        v->s[1]+=(y-v->s[1])*(0.09f+0.55f*tone);
++        out[j]=v->s[1];
++        ph=fractf(ph+dt); lfo=fractf(lfo+rate*b->isr);
++    }
++    v->ph[0]=ph;v->ph[1]=lfo;v->s[0]=f;
++}
++static void surge(Voice *v,const Blk *b,f32 *out,int n) {
++    f32 rise=time_knob(b->k[0],st.perf[INST_SURGE][0],b->bpm),fall=time_knob(b->k[1],st.perf[INST_SURGE][1],b->bpm);
++    f32 impact=b->k[2],texture=b->k[3],p=v->s[1],r=v->s[2],lp=v->s[3],low=v->s[4],ph=v->ph[0],ph2=v->ph[1];
++    f32 base=mtof((f32)v->note);
++    int j,a=b->algo;
++    for(j=0;j<n;j++){
++        f32 z=noise_s(&v->u[0]), amp, f, y, t, crash=0;
++        if(v->gate) {
++            p=minf(1.0f,p+b->isr/rise); t=p; amp=0.04f+0.64f*p*p;
++        } else {
++            r=minf(1.0f,r+b->isr/fall); t=p*(1.0f-r);
++            amp=(1.0f-r)*(1.0f-r)*(0.15f+0.6f*p);
++            crash=impact*exp2fx(-r*17.0f)*(0.35f+0.65f*p);
++        }
++        lp+=(z-lp)*(0.008f+0.36f*t*t);
++        low+=(z-low)*0.09f;
++        f=minf(base*exp2fx(4.2f*t),b->sr*0.20f);
++        ph=fractf(ph+f*b->isr); ph2=fractf(ph2+f*(1.42f+0.08f*a)*b->isr);
++        switch(a){
++        case 0:y=0.9f*(z-lp)*(0.3f+t*0.7f); break;
++        case 1:y=0.6f*tsin(ph)+0.5f*(z-lp); break;
++        case 2:y=0.7f*tsin(ph*1.0f+0.16f*tsin(ph2))+0.6f*lp; break;
++        case 3:y=0.7f*tsin(ph+0.7f*tsin(ph2))+0.5f*z; break;
++        case 4:y=0.7f*tsin(ph)+0.4f*tsin(ph2);break;
++        case 5:y=0.7f*tsin(ph)+0.5f*low;break;
++        case 6:y=0.7f*low+0.5f*lp+0.2f*tsin(ph);break;
++        default:y=0.7f*tsin(ph+(0.3f+t)*tsin(ph2))+0.3f*z;break;
++        }
++        y=y*(1.0f-texture*0.45f)+texture*0.45f*(z-lp);
++        out[j]=softclip(y*amp+crash*(0.7f*z+0.6f*tsin(ph*0.5f)));
++    }
++    v->s[1]=p;v->s[2]=r;v->s[3]=lp;v->s[4]=low;v->ph[0]=ph;v->ph[1]=ph2;
++    if(!v->gate && r>=1.0f)v->env=0;
++}
++static void anomaly(Voice *v,const Blk *b,f32 *out,int n){
++    f32 shape=b->k[0],motion=b->k[1],mut=b->k[2],chaos=b->k[3],base=mtof(v->pitch+b->bend);
++    f32 ph=v->ph[0],mod=v->ph[1],lfo=v->ph[2],lp=v->s[1];
++    f32 rate=0.16f*exp2fx(motion*8.0f); int j,a=b->algo;
++    if(st.perf[INST_ANOMALY][0])rate=b->bpm/60.0f*exp2fx((f32)iclamp((int)(motion*7),0,6)-3);
++    for(j=0;j<n;j++){
++        f32 z=noise_s(&v->u[0]),l=tsin(lfo),f=base*exp2fx(l*(0.1f+shape*2.6f)),y,dt;
++        dt=clampf(f*b->isr,0.0001f,0.34f);
++        ph=fractf(ph+dt);mod=fractf(mod+minf(dt*(1.15f+mut*4.2f),0.42f));lfo=fractf(lfo+rate*b->isr);
++        lp+=(z-lp)*(0.02f+0.3f*mut);
++        switch(a){
++        case 0:y=tsin(ph+(0.2f+3*mut)*tsin(mod));break;
++        case 1:y=tsin(ph+1.4f*mut*tsin(mod))* (0.4f+0.6f*absf(l));break;
++        case 2:y=0.65f*pulse_bl(ph,dt,0.2f+0.55f*shape)+0.35f*tsin(mod);break;
++        case 3:y=(0.6f*z+0.4f*tsin(ph))*exp2fx(-v->age*(2+10*shape));break;
++        case 4:y=tsin(ph)*tsin(mod)+0.75f*(z-lp);break;
++        case 5:y=tsin(ph+(1+mut*4)*tsin(mod+chaos*l));break;
++        case 6:y=0.6f*tsin(ph)+0.4f*tsin(mod+1.8f*l);break;
++        default:y=tsin(ph+0.45f*tsin(mod))*(0.55f+0.45f*l);break;
++        }
++        out[j]=softclip(y*(0.9f+chaos*1.6f)+chaos*0.22f*lp);
++    }
++    v->ph[0]=ph;v->ph[1]=mod;v->ph[2]=lfo;v->s[1]=lp;
++}
++static void rays(const Vis *v,f32 cx,f32 cy) {
++    int j; for(j=0;j<20;j++){f32 a=j*0.05f, r=80+22*tsin(a*7+v->t*0.2f),x=tsin(a+0.25f),y=tsin(a);g_line(cx+x*r,cy+y*r,cx+x*(r+13+v->level*17),cy+y*(r+13+v->level*17),1.6f,0.25f);}
++}
++static SMALL void dub_draw(const Vis *v){
++    int j; f32 x=120,y=119, amp=sat(v->level*4);
++    rays(v,x,y);
++    g_ellipse(x,y+46,42,12,2.4f,0.8f);
++    g_rect(x-39,y-15,78,56,0.16f);
++    g_poly((f32[]){81,104,159,104,159,160,81,160},4,1,3,1);
++    g_ellipse(x,y-22,39,29,0,0.68f);
++    g_arc(x,y-22,29,0.5f,1.0f,3.5f,1);
++    for(j=0;j<5;j++)g_arc(x,y-22,42+j*7,0.60f,0.91f,2,0.35f+0.6f*amp*absf(tsin(v->t*1.8f-j*0.14f)));
++    for(j=0;j<5;j++)g_line(90,115+j*8,150,115+j*8,1.5f,0.7f);
++    g_text(120,184,"DUB SIREN",13,1.6f,0.9f,1);
++}
++static SMALL void surge_draw(const Vis *v){
++    int j;f32 amp=sat(v->level*3),cy=125-amp*23;
++    rays(v,120,cy);
++    for(j=0;j<6;j++)g_ellipse(120,cy+25+j*9,15+j*12,5+j*2,1.5f,0.4f+0.5f*amp);
++    g_fill((f32[]){120,45,144,108,136,143,104,143,96,108},6,0.8f);
++    g_ellipse(120,96,9,12,2,0.2f);
++    g_line(105,143,120,177+amp*25,3,0.9f);g_line(135,143,120,177+amp*25,3,0.9f);
++    g_text(120,204,"SURGE",14,1.8f,0.9f,1);
++}
++static SMALL void anomaly_draw(const Vis *v){
++    int j; f32 cy=116+8*tsin(v->t*0.6f)*v->level;
++    rays(v,120,cy);
++    for(j=0;j<4;j++)g_ellipse(120,cy,46+j*9,19+j*4,2,0.42f+j*0.13f);
++    g_ellipse(120,cy-14,30,29,0,0.75f);
++    g_ellipse(120,cy-14,23,21,2,0.3f);
++    g_ellipse(120,cy+9,64,16,0,0.88f);
++    for(j=0;j<7;j++)g_disc(70+j*16.5f,cy+10,3,0.2f+0.5f*absf(tsin(v->t*1.2f+j*0.14f)));
++    g_beam(100,cy+24,72,209,3,30,0.6f,0.05f,1);g_beam(140,cy+24,168,209,3,30,0.6f,0.05f,1);
++    g_text(120,196,"ANOMALY",14,1.8f,0.9f,1);
++}
++const InstDef inst_dub={"DUB SIREN",{246,171,93},{"PITCH","RATE","DEPTH","TONE"},{"SINE I","SINE II","TEST TONE","SQUARE"},{{62,48,100,35},0,{0,0,100,12},{0,45,0,0},{22,3,9,45},{0,3,1,60},{0,0,0}},0.36f,noop,note,dub,0,dub_draw};
++const InstDef inst_surge={"SURGE",{244,91,78},{"RISE","FALL","IMPACT","TEXTURE"},{"WHITEOUT","SUPERNOVA","GRAVITY","METALSTORM","INFINITY","IMPLOSION","THUNDER","WORMHOLE"},{{68,62,78,36},0,{0,0,100,10},{0,45,0,0},{10,3,15,50},{0,3,1,60},{0,0,0}},0.43f,noop,note,surge,0,surge_draw};
++const InstDef inst_anomaly={"ANOMALY",{123,224,185},{"SHAPE","MOTION","MUTATION","CHAOS"},{"DEATH RAY","TELEPORT","CONTACT","KAPOW","SHORTWAVE","MUTANT","TIME WARP","HYPNOSIS"},{{42,45,50,25},0,{0,38,84,35},{0,45,0,0},{20,3,16,45},{0,3,1,60},{0,0,0}},0.3f,noop,note,anomaly,0,anomaly_draw};
+diff --git a/core/internal.h b/core/internal.h
+index bf3d1cc..a1d55eb 100644
+--- a/core/internal.h
++++ b/core/internal.h
+@@ -8,7 +8,10 @@
+ #define NVOICE 8
+ #define NSTEP 64                 /* the step sequencer's pattern, at most */
+ #define NSNOTE 8                 /* notes a step holds, at most */
+-#define NINST 16
++#define NINST 15
++#define INST_DUB 12
++#define INST_SURGE 13
++#define INST_ANOMALY 14
+ #define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA a ninth (HOOVER) */
+ #define NLAYER 16                /* recorded layers, each with its own settings */
+ #define NLEV 2048                /* the loop's events, a note-on and a note-off a note, across every layer */
+@@ -74,7 +77,7 @@ typedef struct InstParams {
+ } InstParams;
+ #define IP_CUT 0
+ 
+-#define H1_MAGIC 0x31483148u     /* "H1H1" */
++#define H1_MAGIC 0x354f4e41u     /* "H1H1" */
+ #define H1_VERSION 9u
+ /* Version 9 has room for NSLOT instruments of NALGO algorithms, and says in ninst how many it was saved
+  * with: the slots from there on are taken as new when it is loaded, so instruments can be added without a
+@@ -156,6 +159,7 @@ typedef struct H1State {
+     uint8_t step_vel[NSTEP][NSNOTE];    /* each step note's velocity, 0 = 127 (version 8) */
+     uint8_t step_lay[NSTEP][NSNOTE];    /* each step note's layer, 0 = none (it follows its part as it is now) */
+     Layer layer[NLAYER];
++    uint8_t macro[NSLOT][4], perf[NSLOT][4], rack[NSLOT][5][4];
+ } H1State;
+ 
+ /* the four home knobs of an instrument's algorithm, and of the algorithm it is on */
+@@ -246,12 +250,18 @@ extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, in
+                      inst_bard, inst_turbo, inst_orbit, inst_cozy, inst_koi, inst_tilt, inst_plunk;
+ extern const InstDef *const insts[NINST];
+ /* how many algorithms an instrument has: eight, or nine where it names a ninth */
+-#define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
++static inline int nalgos(int i) { int n=0; while(n<NALGO && insts[i]->algo[n]) n++; return n; }
++#define NALGOS(i) nalgos(i)
++extern volatile int macro_down;
++f32 dub_max(f32 k);
++f32 dub_rate(f32 k);
++f32 surge_time(f32 k,int which);
++extern const InstDef inst_dub, inst_surge, inst_anomaly;
+ /* a part that names an instrument and one of the algorithms it has */
+ static inline int part_ok(uint32_t p) { return PART_SOME(p) && PART_ALGO(p) < NALGOS(PART_INST(p)); }
+ 
+ /* ---- settings pages ------------------------------------------------------------------- */
+-enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, NPAGE };
++enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, PG_DECAY, NPAGE };
+ #define PG_BUTTONS PG_MIDI       /* the pages from here on have no button: SELECT goes on to them from SEQ */
+ 
+ /* The MIDI and SETUP pages' settings (0.3.1): each 0 as it was before them. Saved packed in H1State.rsv, so
+diff --git a/core/synth.c b/core/synth.c
+index d092731..f03e035 100644
+--- a/core/synth.c
++++ b/core/synth.c
+@@ -14,9 +14,9 @@ Voice voices[NVOICE];
+ f32 ks_line[NVOICE][2][KS_LEN] H1_POOL;
+ uint32_t eng_rng = 0x2F6E2B1u;
+ 
+-const InstDef *const insts[NINST] = {&inst_cozy, &inst_orbit, &inst_koi, &inst_haunt, &inst_tide,
+-                                     &inst_pip, &inst_bonk, &inst_urchin, &inst_twang, &inst_lava,
+-                                     &inst_knot, &inst_ink, &inst_bard, &inst_turbo, &inst_tilt, &inst_plunk};
++const InstDef *const insts[NINST] = {&inst_cozy,&inst_orbit,&inst_koi,&inst_haunt,&inst_tide,
++ &inst_urchin,&inst_twang,&inst_lava,&inst_knot,&inst_ink,&inst_bard,&inst_turbo,&inst_dub,&inst_surge,&inst_anomaly};
++volatile int macro_down;
+ 
+ /* Each algorithm against the rest, so that turning the encoder through the instruments is not a ride on
+  * the volume: measured on the same phrase played on every one of them (the order is insts[]'s). */
+@@ -26,8 +26,6 @@ static const f32 algo_gain[NINST][NALGO] = {           /* (0: an algorithm the i
+     /* KOI    */ {1.000f, 1.000f, 1.189f, 1.189f, 1.122f, 1.000f, 0.750f, 1.259f, 0.000f},
+     /* HAUNT  */ {0.794f, 0.841f, 0.750f, 1.679f, 0.668f, 1.413f, 1.000f, 1.000f, 0.000f},
+     /* TIDE   */ {1.000f, 1.000f, 1.334f, 1.259f, 0.891f, 1.334f, 1.259f, 0.841f, 0.000f},
+-    /* PIP    */ {0.841f, 1.000f, 1.000f, 1.000f, 0.841f, 1.585f, 1.000f, 1.000f, 0.000f},
+-    /* BONK   */ {0.794f, 1.000f, 1.000f, 1.000f, 0.668f, 0.794f, 0.708f, 1.000f, 0.000f},
+     /* URCHIN */ {1.000f, 1.122f, 0.891f, 1.122f, 1.413f, 1.189f, 1.189f, 1.000f, 0.000f},
+     /* TWANG  */ {1.000f, 1.189f, 0.841f, 0.750f, 1.000f, 1.000f, 1.000f, 1.000f, 0.000f},
+     /* LAVA   */ {0.841f, 0.794f, 1.000f, 0.891f, 1.000f, 0.891f, 1.496f, 1.000f, 1.426f},
+@@ -35,8 +33,9 @@ static const f32 algo_gain[NINST][NALGO] = {           /* (0: an algorithm the i
+     /* INK    */ {1.122f, 0.750f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 0.841f, 0.000f},
+     /* BARD   */ {1.000f, 1.000f, 1.000f, 1.000f, 1.189f, 1.122f, 1.334f, 1.189f, 0.000f},
+     /* TURBO  */ {1.189f, 1.000f, 1.000f, 1.189f, 1.585f, 1.000f, 1.259f, 1.000f, 0.000f},
+-    /* TILT   */ {0.750f, 0.668f, 0.750f, 0.750f, 1.059f, 1.000f, 1.189f, 0.447f, 0.000f},
+-    /* PLUNK  */ {1.000f, 1.189f, 1.000f, 1.122f, 1.000f, 0.891f, 1.334f, 1.122f, 0.000f},
++    {1,1,1,1},
++    {1,1,1,1,1,1,1,1},
++    {1,1,1,1,1,1,1,1},
+ };
+ 
+ static f32 SR = 44100.0f, ISR = 1.0f / 44100.0f;
+@@ -214,6 +213,8 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
+     int i, j, g, inst = PART_INST(part);
+     if (note < 0 || note > 127)
+         return;
++    if(inst==INST_DUB || inst==INST_SURGE)
++        for(i=0;i<NVOICE;i++) if(voices[i].stage && PART_INST(voices[i].part)==inst) {v=&voices[i];break;}
+     for (i = 0; i < NVOICE && !v; i++)
+         if (voices[i].stage && voices[i].gate && voices[i].note == note && voices[i].part == part)
+             v = &voices[i];
+@@ -1708,7 +1709,7 @@ static void inst_touch(int i)
+     r->at = blkno;
+     mod_run(&r->m, ip->lfo, ip->env, i == cur_i ? &lfo_live : &r->lf, i == cur_i ? &eng_rng : &lfo_rng, i == cur_i);
+     for (k = 0; k < 4; k++)
+-        r->knob_s[k] += ((f32)kn[k] * 0.01f - r->knob_s[k]) * 0.06f;
++        r->knob_s[k] += (sat((f32)kn[k] * 0.01f + (macro_down && i==cur_i ? ((f32)st.macro[i][k]-50.0f)*0.02f : 0.0f)) - r->knob_s[k]) * 0.06f;
+     r->b.bend = r->m.bend;
+     r->b.sr = SR;
+     r->b.isr = ISR;
+@@ -1802,6 +1803,10 @@ static void voice_block(int i)
+ {
+     Voice *v = &voices[i];
+     f32 e0 = v->env;
++    if(PART_INST(v->part)==INST_SURGE) {
++        v->env_prev=v->env=1.0f; if(v->gate)v->stage=3;
++        vj.def->render(v,vj.b,vt[i],CTRL);v->age+=vj.dt;return;
++    }
+     switch (v->stage) {
+     case 1:
+         v->env += vj.att;
+@@ -1932,9 +1937,6 @@ static void block(f32 *L, f32 *R)
+     ip = &st.ip[cur_i];                          /* (LAYERS: an event may have changed the instrument in hand) */
+     live = live_part();
+     if (pending_i < 0) {
+-        if (st.seq[0] == SEQ_STEP) step_tick(dticks);
+-        else loop_tick(dticks);
+-        free_tick(dticks);
+         arp_tick(ip, dticks);
+     }
+ 
+diff --git a/core/ui.c b/core/ui.c
+index 536afd5..75c1fb1 100644
+--- a/core/ui.c
++++ b/core/ui.c
+@@ -49,6 +49,12 @@ static const char *const O_FXALL[] = {"EACH", "ALL"};
+ static const char *const O_MAXVOL[] = {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%"};
+ static const char *const O_KEYVEL[] = {"127", "112", "96", "80", "64", "48", "32"};
+ 
++static const char *const O_COLOR[]={"OFF","PREAMP","TUBE","FUZZ","FOLD","COMP"};
++static const char *const O_MOTION[]={"OFF","CHORUS","PHASER","FLANGER","VIBRATO","TREMOLO","LESLIE"};
++static const char *const O_ECHO[]={"OFF","TAPE","BBD","DUB","MULTI"};
++static const char *const O_VERB[]={"OFF","SPRING","PLATE","HALL"};
++static const char *const O_DECAY[]={"OFF","VINYL","CASSETTE","RADIO","CRUSH","BROKEN"};
++static const char *const O_SYNC[]={"FREE","SYNC"};
+ /* in the order of the buttons that open them, reading the panel's two rows left to right */
+ const PageDef pages[NPAGE] = {
+     {"HOME", {{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}}},
+@@ -64,8 +70,7 @@ const PageDef pages[NPAGE] = {
+                 {"TUNE", PK_PCT, 100, 0, -50, 0}, {"BRIGHT", PK_PCT, 100, 20, 0, 0}}},
+     {"ARP", {{"MODE", PK_ENUM, 6, 0, 0, O_ARPMODE}, {"RATE", PK_ENUM, 5, 0, 0, O_RATE},
+              {"RANGE", PK_INT, 4, 1, 0, 0}, {"GATE", PK_PCT, 100, 5, 0, 0}}},
+-    {"SEQ", {{"MODE", PK_ENUM, 1, 0, 0, O_SEQMODE}, {"BARS", PK_ENUM, 7, 0, 0, O_BARS},
+-             {"METER", PK_ENUM, 4, 0, 0, O_METER}, {"SNAP", PK_ENUM, 2, 0, 0, O_QUANT}}},
++    {"RANDOM", {{"SMALL",PK_PCT,100,0,0,0},{"LARGE",PK_PCT,100,0,0,0},{"RISE SYNC",PK_ENUM,1,0,0,O_SYNC},{"FALL SYNC",PK_ENUM,1,0,0,O_SYNC}}},
+     /* no buttons: SELECT turns on to them from SEQ (0.3.1). Every one is off, or as before, until set. */
+     {"MIDI", {{"CHAN", PK_ENUM, 16, 0, 0, O_CHAN}, {"BEND", PK_ENUM, 2, 0, 0, O_BEND},
+               {"WHEEL", PK_ENUM, 1, 0, 0, O_ONOFF}, {"PEDAL", PK_ENUM, 1, 0, 0, O_ONOFF}}},
+@@ -74,6 +79,14 @@ const PageDef pages[NPAGE] = {
+     /* 0.4.0: FX for every instrument at once, a cap on the volume, the panel keys' velocity, a transpose */
+     {"PLAY", {{"FX", PK_ENUM, 1, 0, 0, O_FXALL}, {"MAX VOL", PK_ENUM, 8, 0, 0, O_MAXVOL},
+               {"KEY VEL", PK_ENUM, 6, 0, 0, O_KEYVEL}, {"TRANSP", PK_INT, 24, 0, -TRANS_MID, 0}}},
++    {"ANOMALY MACRO", {{"K1",PK_PCT,100,0,-50,0},{"K2",PK_PCT,100,0,-50,0},{"K3",PK_PCT,100,0,-50,0},{"K4",PK_PCT,100,0,-50,0}}},
++    {"SYNC", {{"RISE/RATE",PK_ENUM,1,0,0,O_SYNC},{"FALL",PK_ENUM,1,0,0,O_SYNC},{"SMALL",PK_PCT,100,0,0,0},{"LARGE",PK_PCT,100,0,0,0}}},
++    {"COLOR", {{"TYPE",PK_ENUM,5,0,0,O_COLOR},{"DRIVE",PK_PCT,100,0,0,0},{"TONE",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++    {"MOTION", {{"TYPE",PK_ENUM,6,0,0,O_MOTION},{"RATE",PK_PCT,100,0,0,0},{"DEPTH",PK_PCT,100,0,0,0},{"SYNC",PK_ENUM,1,0,0,O_SYNC}}},
++    {"ECHO", {{"TYPE",PK_ENUM,4,0,0,O_ECHO},{"TIME",PK_PCT,100,0,0,0},{"FEEDBACK",PK_PCT,100,0,0,0},{"SYNC",PK_ENUM,1,0,0,O_SYNC}}},
++    {"REVERB", {{"TYPE",PK_ENUM,3,0,0,O_VERB},{"DECAY",PK_PCT,100,0,0,0},{"DAMP",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++    {"DECAY", {{"TYPE",PK_ENUM,5,0,0,O_DECAY},{"AGE",PK_PCT,100,0,0,0},{"NOISE",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++
+ };
+ static const ParamDef P_GRID = {"GRID", PK_ENUM, 2, 0, 0, O_GRID};
+ 
+@@ -82,8 +95,6 @@ static const uint8_t PAGE_AT[PG_BUTTONS][2] = {{0, 1}, {0, 0}, {1, 0}, {2, 0}, {
+ 
+ const ParamDef *page_param(int pg, int i)
+ {
+-    if (pg == PG_SEQ && i == 3 && st.seq[0] == SEQ_STEP)
+-        return &P_GRID;
+     return &pages[pg].p[i];
+ }
+ 
+@@ -97,7 +108,10 @@ uint8_t *page_value(int pg, int i)
+     case PG_FX: return &ip->fx[i];
+     case PG_KEYS: return &st.keys[i];
+     case PG_GLO: return &st.glo[i];
+-    case PG_SEQ: return &st.seq[i == 3 && st.seq[0] == SEQ_STEP ? 4 : i];
++    case PG_SEQ: return &st.perf[st.inst][(i+2)%4];
++    case PG_MACRO: return &st.macro[st.inst][i];
++    case PG_SYNC: return &st.perf[st.inst][i];
++    case PG_COLOR: case PG_MOTION: case PG_ECHO: case PG_VERB: case PG_DECAY: return &st.rack[st.inst][pg-PG_COLOR][i];
+     case PG_MIDI: return &opt[i];
+     case PG_SETUP: return &opt[4 + i];
+     case PG_PLAY: return &opt[8 + i];
+@@ -223,12 +237,6 @@ static APART void value_text(int pg, int i, char *out)
+ {
+     const ParamDef *p = page_param(pg, i);
+     int v = *page_value(pg, i);
+-    if (pg == PG_SEQ && i == 1 && st.seq[0] == SEQ_STEP) {
+-        SeqInfo si;                              /* a pattern holds 64 steps: long bars of small steps get fewer bars */
+-        eng_seq_info(&si);
+-        put_i(out, si.bars);
+-        return;
+-    }
+     if (p->kind == PK_ENUM) {
+         if (pg == PG_LFO && i == 3 && v >= 1 && v <= 4)
+             put_s(out, insts[st.inst]->knob[v - 1]);
+@@ -531,8 +539,6 @@ SMALL void h1_key(int key, int down)
+ {
+     if (key < 0 || key >= H1_NKEYS)
+         return;
+-    if ((down || !key_down[key]) && layview_key(key, down))
+-        return;
+     if (down) {
+         int note = scale_snap(53 + key + 12 * st.octave) + opt[OPT_TRANS] - TRANS_MID;
+         if (key_down[key])
+@@ -668,102 +674,59 @@ static APART void octave(int d)
+     mark_dirty();
+ }
+ 
+-SMALL void h1_button(int btn, int down)
+-{
+-    if (btn < 0 || btn >= H1_NBTN)
+-        return;
+-    if (!down) {
+-        btn_held &= ~(1u << btn);
+-        if (btn == H1_BTN_PLAY) {
+-            if (lv_defer && !lv_used && now - btn_ms[btn] < 600u)
+-                eng_post(EV_PLAY, 0);
+-            lv_play = lv_defer = 0;
+-            lv_key = -1;
+-        }
+-        /* a button with a hold does its tap on the way up, and only if the hold never fired */
+-        if (btn_fired[btn])
+-            return;
+-        if (btn == H1_BTN_REC)
+-            eng_post(EV_REC, 0);
+-        if (btn == H1_BTN_GLO)
+-            open_page(PG_GLO);
+-        if (btn == H1_BTN_SEQ)
+-            open_page(PG_SEQ);
+-        if (btn == H1_BTN_HOME) {
+-            if (page == PG_HOME)
+-                name_t = 0.0f;
+-            page = PG_HOME;
+-        }
+-        if (btn == H1_BTN_SAVE) {
+-            dirty = save_asked = 1;
+-            dirty_ms = now - 5000u;
+-            toast("SAVED", 0, 0, 0, -1);
+-        }
+-        if (btn == H1_BTN_EDIT) {
+-            if (seq.mode == SEQ_STEP && seq.write && page == PG_HOME)
+-                eng_post(EV_STEP_REST, 0);       /* writing steps: a rest */
+-            else if (page != PG_HOME) {          /* on a page: home, with the knob strip up (#49) */
+-                page = PG_HOME;
+-                st.hud = 1;
+-                mark_dirty();
+-            } else {
+-                st.hud ^= 1;
+-                mark_dirty();
+-            }
+-        }
+-        return;
+-    }
+-    if (btn == H1_BTN_EDIT)
+-        edit_at = master_raw;
+-    btn_held |= 1u << btn;
+-    btn_ms[btn] = now;
+-    btn_fired[btn] = 0;
+-    if (clear_all) {                             /* asked "TAP REC: CLEAR ALL": REC clears, anything else is a no */
+-        clear_all = 0;
+-        if (btn == H1_BTN_REC) {
+-            btn_fired[btn] = 3;
+-            eng_post(EV_CLEAR, 0);
+-            toast("ALL CLEARED", 0, 0, 0, -1);
+-            return;
++static uint8_t undo_knobs[4], undo_inst, undo_algo, undo_valid;
++static uint32_t patch_rng=0x4f12ac67;
++static void randomize(int large) {
++    int i,amount=st.perf[st.inst][large?3:2];
++    uint8_t *k=KNOBS_NOW(st.inst);
++    undo_inst=st.inst; undo_algo=st.ip[st.inst].algo; undo_valid=1;
++    for(i=0;i<4;i++){undo_knobs[i]=k[i];k[i]=(uint8_t)iclamp((int)k[i]+(int)((rng_f(&patch_rng)*2-1)*amount),0,100);knob_touch[i]=0;}
++    toast(large?"MUTATION":"VARIATION",0,0,0,-1);mark_dirty();
++}
++static void undo_random(void){
++    if(undo_valid){int i;for(i=0;i<4;i++)KNOBS(undo_inst,undo_algo)[i]=undo_knobs[i];undo_valid=0;mark_dirty();toast("UNDO",0,0,0,-1);}
++}
++SMALL void h1_button(int btn,int down){
++    if(btn<0 || btn>=H1_NBTN)return;
++    if(!down){
++        btn_held &= ~(1u<<btn);
++        if(btn==H1_BTN_REC)macro_down=0;
++        if(btn_fired[btn])return;
++        switch(btn){
++        case H1_BTN_FX:open_page(PG_FX);break;
++        case H1_BTN_SEQ:randomize(0);break;
++        case H1_BTN_GLO:open_page(PG_GLO);break;
++        case H1_BTN_HOME:if(page==PG_HOME)name_t=0;page=PG_HOME;break;
++        case H1_BTN_SAVE:dirty=save_asked=1;dirty_ms=now-5000u;toast("SAVED",0,0,0,-1);break;
++        case H1_BTN_EDIT:if(page!=PG_HOME){page=PG_HOME;st.hud=1;}else st.hud^=1;mark_dirty();break;
++        default:break;
+         }
+-    }
+-    if (layview_button(btn))
+         return;
+-    /* SEQ and REC together: LAYERS. Whichever lands second makes the pair, and neither then does what
+-     * it does alone (a pair made after one of them has already done its hold does nothing). */
+-    if (btn == H1_BTN_SEQ || btn == H1_BTN_REC) {
+-        int other = btn == H1_BTN_SEQ ? H1_BTN_REC : H1_BTN_SEQ;
+-        if (btn_held & (1u << other)) {
+-            if (!btn_fired[other]) {
+-                st.seq[6] ^= 1;
+-                toast(st.seq[6] ? "LAYERS ON" : "LAYERS OFF", 0, 0, 0, -1);
+-                mark_dirty();
+-            }
+-            btn_fired[btn] = btn_fired[other] = 3;
+-            return;
+-        }
+     }
+-    switch (btn) {
+-    case H1_BTN_FX: open_page(PG_FX); break;
+-    case H1_BTN_SEL: open_page(PG_KEYS); break;
+-    case H1_BTN_ENV: open_page(PG_ENV); break;
+-    case H1_BTN_LFO: open_page(PG_LFO); break;
+-    case H1_BTN_ARP: open_page(PG_ARP); break;
+-    case H1_BTN_PLAY:
+-        lv_used = 0;
+-        lv_key = -1;
+-        lv_play = st.seq[6];                     /* LAYERS: held, the layer view */
+-        lv_defer = lv_play && seq_running();     /* (running: it stops on the way up, if PLAY was only tapped) */
+-        if (!lv_defer)
+-            eng_post(EV_PLAY, 0);
+-        break;
+-    case H1_BTN_OCTDN:
+-        octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1);
+-        break;
+-    case H1_BTN_OCTUP:
+-        octave((btn_held & (1u << H1_BTN_OCTDN)) ? 0 : 1);
+-        break;
+-    default: break;
++    btn_held|=1u<<btn;btn_ms[btn]=now;btn_fired[btn]=0;
++    if(btn==H1_BTN_EDIT)edit_at=master_raw;
++    if((btn==H1_BTN_REC && (btn_held&(1u<<H1_BTN_EDIT))) ||
++       (btn==H1_BTN_EDIT && (btn_held&(1u<<H1_BTN_REC)))){
++        macro_down=0;btn_fired[H1_BTN_EDIT]=btn_fired[H1_BTN_REC]=1;open_page(PG_MACRO);return;
++    }
++    if((btn==H1_BTN_SEQ && (btn_held&(1u<<H1_BTN_HOME))) ||
++       (btn==H1_BTN_HOME && (btn_held&(1u<<H1_BTN_SEQ)))){
++        btn_fired[H1_BTN_HOME]=btn_fired[H1_BTN_SEQ]=1;undo_random();return;
++    }
++    if((btn==H1_BTN_SEQ && (btn_held&(1u<<H1_BTN_EDIT))) ||
++       (btn==H1_BTN_EDIT && (btn_held&(1u<<H1_BTN_SEQ)))){
++        btn_fired[H1_BTN_EDIT]=btn_fired[H1_BTN_SEQ]=1;open_page(PG_SEQ);return;
++    }
++    switch(btn){
++    case H1_BTN_SEL:open_page(PG_KEYS);break;
++    case H1_BTN_ENV:open_page(PG_ENV);break;
++    case H1_BTN_LFO:open_page(PG_LFO);break;
++    case H1_BTN_ARP:open_page(PG_ARP);break;
++    case H1_BTN_REC:macro_down=1;toast("ANOMALY",0,0,0,-1);break;
++    case H1_BTN_PLAY:st.keys[3]=st.keys[3]?0:1;if(!st.keys[3])eng_post(EV_UNLATCH,0);toast(st.keys[3]?"HOLD ON":"HOLD OFF",0,0,0,-1);mark_dirty();break;
++    case H1_BTN_OCTDN:octave(-1);break;
++    case H1_BTN_OCTUP:octave(1);break;
++    default:break;
+     }
+ }
+ 
+@@ -801,113 +764,18 @@ void h1_toast(const char *text)
+     toast_pips = -1;
+ }
+ 
+-static APART void holds(void)
+-{
+-    layview_hold();
+-    /* hold EDIT: the ring comes up with the volume of the instrument in hand, for SELECT to turn. (A
+-     * turn of SELECT before that does the same at once: h1_encoder.) */
+-    if ((btn_held & (1u << H1_BTN_EDIT)) && !btn_fired[H1_BTN_EDIT] && now - btn_ms[H1_BTN_EDIT] > HOLD_EDIT) {
+-        btn_fired[H1_BTN_EDIT] = 1;
+-        ring_show(RING_INST);
+-    }
+-    /* hold REC: clear. With LAYERS on, first what was recorded on the instrument in hand, and held on to
+-     * three seconds, the lot (as SAVE resets a step further the longer it is held). */
+-    if ((btn_held & (1u << H1_BTN_REC)) && !btn_fired[H1_BTN_REC] && now - btn_ms[H1_BTN_REC] > 700u) {
+-        btn_fired[H1_BTN_REC] = 1;
+-        if (st.seq[6] && eng_seq_has(st.inst)) {
+-            eng_post(EV_CLEAR, 1 + st.inst);
+-            toast(insts[st.inst]->name, 0, 0, " CLEARED", -1);
+-            btn_fired[H1_BTN_REC] = 2;           /* (and the lot, if it stays down) */
+-        } else if (st.seq[6]) {
+-            toast(insts[st.inst]->name, 0, 0, " EMPTY", -1);   /* nothing of this instrument's to clear */
+-            btn_fired[H1_BTN_REC] = 2;
+-        } else {
+-            eng_post(EV_CLEAR, 0);
+-            toast(st.seq[0] == SEQ_STEP ? "STEPS CLEARED" : "LOOP CLEARED", 0, 0, 0, -1);
+-        }
+-    }
+-    if ((btn_held & (1u << H1_BTN_REC)) && btn_fired[H1_BTN_REC] == 2 && now - btn_ms[H1_BTN_REC] > 3000u) {
+-        btn_fired[H1_BTN_REC] = 1;               /* the lot only once REC is pressed again: no clearing it all by
+-                                                  * holding a moment too long (#49) */
+-        clear_all_ms = now;
+-        clear_all = 1;
+-        toast("TAP REC: CLEAR ALL", 0, 0, 0, -1);
+-    }
+-    if (clear_all && now - clear_all_ms > 3000u)
+-        clear_all = 0;
+-    if ((btn_held & (1u << H1_BTN_SEQ)) && !btn_fired[H1_BTN_SEQ] && now - btn_ms[H1_BTN_SEQ] > 550u) {
+-        btn_fired[H1_BTN_SEQ] = 1;
+-        set_seq_mode(st.seq[0] == SEQ_STEP ? SEQ_LOOP : SEQ_STEP);
+-        toast(O_SEQMODE[st.seq[0]], 0, 0, 0, -1);
+-    }
+-    if ((btn_held & (1u << H1_BTN_GLO)) && !btn_fired[H1_BTN_GLO] && now - btn_ms[H1_BTN_GLO] > 550u) {
+-        btn_fired[H1_BTN_GLO] = 1;
+-        st.seq[5] = (uint8_t)((st.seq[5] + 1u) % 3u);
+-        toast(O_CLICK[st.seq[5]], 0, 0, 0, -1);
+-        mark_dirty();
+-    }
+-    /* hold SAVE: back to how it came, a step further the longer it stays down. First the algorithm in
+-     * hand (its four knobs), then the instrument (every algorithm's knobs and its pages), then the lot. */
+-    if ((btn_held & (1u << H1_BTN_SAVE)) && !btn_fired[H1_BTN_SAVE] && now - btn_ms[H1_BTN_SAVE] > HOLD_RESET_ALGO) {
+-        int i;
+-        btn_fired[H1_BTN_SAVE] = 1;
+-        knobs_default(st.inst, st.ip[st.inst].algo);
+-        for (i = 0; i < 4; i++)
+-            knob_touch[i] = 0.0f;                /* (the strip shows where they went) */
+-        toast(insts[st.inst]->algo[st.ip[st.inst].algo], 0, 0, " RESET", -1);
+-        mark_dirty();
+-    }
+-    if ((btn_held & (1u << H1_BTN_SAVE)) && btn_fired[H1_BTN_SAVE] == 1 && now - btn_ms[H1_BTN_SAVE] > HOLD_RESET_INST) {
+-        int alg = st.ip[st.inst].algo, i;
+-        btn_fired[H1_BTN_SAVE] = 2;
+-        st.ip[st.inst] = insts[st.inst]->def;
+-        knobs_default(st.inst, -1);
+-        vis.algo_prev = alg;
+-        vis.algo = st.ip[st.inst].algo;
+-        vis.algo_t = 0.0f;
+-        for (i = 0; i < 4; i++)
+-            knob_touch[i] = 0.0f;
+-        toast(insts[st.inst]->name, 0, 0, " RESET", -1);
+-        mark_dirty();
+-    }
+-    if ((btn_held & (1u << H1_BTN_SAVE)) && btn_fired[H1_BTN_SAVE] == 2 && now - btn_ms[H1_BTN_SAVE] > HOLD_RESET_ALL) {
+-        int i;                                   /* still held: everything, as it was the first time it was switched on */
+-        btn_fired[H1_BTN_SAVE] = 3;
+-        for (i = 0; i < NINST; i++) {
+-            st.ip[i] = insts[i]->def;
+-            knobs_default(i, -1);
+-        }
+-        st.keys[0] = st.keys[1] = st.keys[2] = st.keys[3] = 0;
+-        st.glo[0] = 112;
+-        st.glo[1] = 0;
+-        st.glo[2] = 50;
+-        st.glo[3] = 100;
+-        st.octave = 0;
+-        st.hud = 0;
+-        eng_post(EV_UNLATCH, 0);
+-        toast("ALL RESET", 0, 0, 0, -1);
+-        mark_dirty();
+-    }
+-    if ((btn_held & (1u << H1_BTN_HOME)) && !btn_fired[H1_BTN_HOME] && now - btn_ms[H1_BTN_HOME] > 700u) {
+-        btn_fired[H1_BTN_HOME] = 1;
+-        eng_post(EV_PANIC, 0);
+-        toast("HUSH", 0, 0, 0, -1);
+-    }
+-    /* OCT- and OCT+ held together for a second: the USB port plays host to a keyboard, or goes back to the
+-     * computer. (A tap of both is the middle octave, as it was.) Never saved: every start is a USB device. */
+-    if ((btn_held & (1u << H1_BTN_OCTDN)) && (btn_held & (1u << H1_BTN_OCTUP)) &&
+-        !btn_fired[H1_BTN_OCTDN] && !btn_fired[H1_BTN_OCTUP] &&
+-        now - btn_ms[H1_BTN_OCTDN] > HOLD_USB && now - btn_ms[H1_BTN_OCTUP] > HOLD_USB) {
+-        btn_fired[H1_BTN_OCTDN] = btn_fired[H1_BTN_OCTUP] = 1;
+-        if (usb_fn) {
+-            usb_host = !usb_host;
+-            usb_fn(usb_host);
+-            toast(usb_host ? "USB HOST" : "USB COMPUTER", 0, 0, 0, -1);
+-        } else
+-            toast("NO USB HOST", 0, 0, 0, -1);
++static APART void holds(void){
++    int b;
++    for(b=0;b<H1_NBTN;b++)if((btn_held&(1u<<b)) && !btn_fired[b]){
++        uint32_t t=now-btn_ms[b];
++        if(b==H1_BTN_EDIT && t>350){btn_fired[b]=1;ring_show(RING_INST);}
++        if(b==H1_BTN_FX && t>450){btn_fired[b]=1;open_page(PG_COLOR);}
++        if(b==H1_BTN_SEQ && t>650){btn_fired[b]=1;randomize(1);}
++        if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;eng_post(EV_PANIC,0);toast("HUSH",0,0,0,-1);}
++        if(b==H1_BTN_SAVE && t>900){btn_fired[b]=1;knobs_default(st.inst,st.ip[st.inst].algo);mark_dirty();toast("PATCH RESET",0,0,0,-1);}
++        if(b==H1_BTN_GLO && t>450){btn_fired[b]=1;open_page(PG_SYNC);}
+     }
+ }
+-
+ static void set_algo(int a)
+ {
+     InstParams *ip = &st.ip[st.inst];
+@@ -964,10 +832,6 @@ static APART void set_param(int i, int v)
+     active_col = i;
+     if (v == *q)
+         return;
+-    if (page == PG_SEQ && i == 0) {
+-        set_seq_mode(v);
+-        return;
+-    }
+     if (page == PG_MIDI && i == OPT_CHAN)
+         eng_mout3(0xB0u, 123u, 0u);              /* (what was sent on the old channel is let go there) */
+     *q = (uint8_t)v;
+@@ -989,7 +853,7 @@ static APART void set_param(int i, int v)
+     mark_dirty();
+ }
+ 
+-static int step_cursor_live(void) { return page == PG_HOME && seq.mode == SEQ_STEP && seq.write; }
++static int step_cursor_live(void) { return 0; }
+ 
+ SMALL void h1_encoder(int enc, int d)
+ {
+@@ -1067,7 +931,11 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+         int i = enc - H1_ENC_K1;
+         if (page == PG_HOME) {
+             v = KNOBS_NOW(st.inst)[i]; b = 100; nm = insts[st.inst]->knob[i];
+-            put_i(d, v);
++            if(st.inst==INST_DUB && i==0) put_s(put_i(d,(int)dub_max(v*0.01f))," HZ");
++            else if(st.inst==INST_DUB && i==1 && v==0)put_s(d,"MANUAL");
++            else if(st.inst==INST_DUB && i==1)put_s(put_i(d,(int)(dub_rate(v*0.01f)*10)), " X0.1HZ");
++            else if(st.inst==INST_SURGE && i<2)put_s(put_i(d,(int)(surge_time(v*0.01f,i)*1000))," MS");
++            else put_i(d, v);
+         } else {
+             const ParamDef *p = page_param(page, i);
+             v = *page_value(page, i); a = p->min; b = p->max; nm = p->name;
+@@ -1187,12 +1055,13 @@ static void draw_hud(void)
+         if (a <= 0.01f)
+             continue;
+         g_mode(G_PAINT);
+-        g_rect(x0 - 4.0f, 0.0f, w + 8.0f, 30.0f, 0.0f);
++        g_rect(x0 - 4.0f, 0.0f, w + 8.0f, 40.0f, 0.0f);
+         g_mode(G_MAX);
+         g_dim(a);
+         g_line(x0, 7.0f, x0 + w, 7.0f, 2.0f, 0.3f);
+         g_line(x0, 7.0f, x0 + w * v, 7.0f, 4.0f, 1.0f);
+         fit_text(x0 + w * 0.5f, 15.0f, in->knob[i], 10.0f, w, 1.0f);
++        {const char *vtext;h1_control(H1_ENC_K1+i,0,0,0,&vtext);fit_text(x0+w*0.5f,28,vtext,8,w,0.78f);}
+         g_dim(1.0f);
+     }
+ }
+@@ -1363,40 +1232,9 @@ static void draw_page(void)
+     int i, j;
+     f32 intro = ease_out(page_t / 0.22f);
+     g_text(12.0f, 14.0f, pd->title, 22.0f, 3.0f, 1.0f, 0);
+-    if (page == PG_GLO) {                        /* what holding this page's button does */
+-        put_s(put_s(buf, "HOLD GLO: "), O_CLICK[st.seq[5] < 3 ? st.seq[5] : 0]);
+-        g_text(13.0f, 43.0f, buf, 8.0f, 1.0f, 0.5f * intro, 0);
+-    }
+-    if (page == PG_SEQ) {
+-        /* The sequencer's buttons do three things held or paired, more than the line holds: they go by
+-         * as a marquee, still for a moment when the page opens, then round and round. */
+-        const char *hint[4];
+-        f32 wd[4], total = 0.0f, off, x;
+-        int nh = st.seq[6] ? 4 : 3;
+-        hint[0] = "HOLD SEQ: LOOP / STEP";
+-        hint[1] = st.seq[6] ? "SEQ + REC: LAYERS ON" : "SEQ + REC: LAYERS OFF";
+-        hint[2] = st.seq[6] ? "HOLD REC: CLEAR PART, THEN ALL" : "HOLD REC: CLEAR";
+-        hint[3] = "NEW INSTRUMENT, REC: A NEW LAYER";
+-        for (i = 0; i < nh; i++) {
+-            wd[i] = g_text_w(hint[i], 8.0f) + 22.0f;
+-            total += wd[i];
+-        }
+-        off = maxf(0.0f, page_t - 1.4f) * 26.0f;
+-        off -= total * (f32)ifloor(off / total);
+-        x = 13.0f - off;
+-        for (j = 0; j < 2 * nh; j++) {           /* twice round: the line never shows its end */
+-            i = j % nh;
+-            if (x + wd[i] > 0.0f && x < 240.0f) {
+-                g_text(x, 43.0f, hint[i], 8.0f, 1.0f, 0.5f * intro, 0);
+-                g_disc(x + wd[i] - 11.0f, 47.0f, 1.2f, 0.35f * intro);
+-            }
+-            x += wd[i];
+-        }
+-        g_mode(G_PAINT);                         /* a margin each side, as the page's other text keeps */
+-        g_rect(0.0f, 40.0f, 11.0f, 14.0f, 0.0f);
+-        g_rect(229.0f, 40.0f, 11.0f, 14.0f, 0.0f);
+-        g_mode(G_MAX);
+-    }
++    if(page==PG_GLO)g_text(13,43,"HOLD GLO: SYNC",8,1,0.6f,0);
++    if(page==PG_SEQ)g_text(13,43,"SEQ: RANDOM / HOLD: MUTATE",8,1,0.6f,0);
++    if(page==PG_MACRO)g_text(13,43,"REC: MOMENTARY",8,1,0.6f,0);
+     for (i = 1; i < PG_BUTTONS; i++)             /* the panel's two rows of six: a square where a button has a page */
+         rsquare(165.0f + (f32)PAGE_AT[i][0] * 11.0f, 12.0f + (f32)PAGE_AT[i][1] * 11.0f, 8.0f, i == page ? 1.0f : 0.3f);
+     for (i = 0; i < 4; i++) {
+@@ -1505,16 +1343,12 @@ void ui_frame(uint32_t now_ms)
+         g_mode(G_MAX);
+         g_origin(0.0f, 0.0f);
+         draw_hud();
+-        draw_seq_mark();
+         draw_toast();
+         draw_name();
+     } else {
+         draw_page();
+-        draw_seq_mark();
+         draw_toast();
+     }
+-    if (layview_on())
+-        draw_layview();
+     draw_volume(dt);
+     vis.fresh = 0;
+     vis.enter += dt;
+@@ -1701,7 +1535,8 @@ uint32_t h1_button_leds(void)
+     if (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f))
+         m |= 1u << H1_BTN_ARP;
+     if (st.hud) m |= 1u << H1_BTN_EDIT;
+-    if (st.keys[3]) m |= 1u << H1_BTN_SEL;
++    if (st.keys[3]) m |= 1u << H1_BTN_PLAY;
++    if(macro_down) m |= 1u<<H1_BTN_REC;
+     if (s == LOOP_PLAY || s == LOOP_DUB || s == LOOP_REC) m |= 1u << H1_BTN_PLAY;
+     if (s == LOOP_REC || s == LOOP_DUB || (s == LOOP_ARMED && blink)) m |= 1u << H1_BTN_REC;
+     if (seq.mode == SEQ_STEP) {
+diff --git a/port/rfm1/rfm1.c b/port/rfm1/rfm1.c
+index 5f3eda9..36408cd 100644
+--- a/port/rfm1/rfm1.c
++++ b/port/rfm1/rfm1.c
+@@ -42,7 +42,7 @@ void *memmove(void *d, const void *s, size_t_ n)
+ #define H1_RELEASE "dev"
+ #endif
+ #ifndef H1_SOURCE_URL
+-#define H1_SOURCE_URL "https://github.com/jakehandy/h1"
++#define H1_SOURCE_URL "https://github.com/cxsta13/anomaly-os/tree/h1-alpha"
+ #endif
+ 
+ /* ---- the ABI's two structs, laid out as fm1core.h (ABI 6) lays them out ---------------------- */
+@@ -180,11 +180,7 @@ static void state_in(void)
+     uint32_t n = get32(image + 4);
+     if (get32(image) == MAGIC && n <= LOOP_AT - 16u && get32(image + 8 + n) == crc32(image, 8 + n))
+         h1_state_load(image + 8, n);     /* refused by the core unless it is this version's or an older one it knows */
+-    n = get32(image + LOOP_AT + 4);      /* then the loop, which the state's load empties (and kept with no state
+-                                          * written: a loop recorded before any setting changed) */
+-    if (get32(image + LOOP_AT) == (MAGIC ^ 0x4C4F4F50u) && n <= 0x8000u - 16u &&
+-        get32(image + LOOP_AT + 8 + n) == crc32(image + LOOP_AT, 8 + n))
+-        h1_loop_load(image + LOOP_AT + 8, n);
++
+ }
+ 
+ static int c_flash_stage(const uint8_t *bytes, uint32_t n)
+@@ -367,7 +363,7 @@ static void put_str(char *buf, uint32_t n, const char *s)
+     while (s[i] && i + 1 < n) { buf[i] = s[i]; i++; }
+     buf[i] = 0;
+ }
+-static void c_ui_info(char *buf, uint32_t n) { put_str(buf, n, booted ? h1_instrument_name(h1_instrument()) : "h1"); }
++static void c_ui_info(char *buf, uint32_t n) { put_str(buf, n, booted ? h1_instrument_name(h1_instrument()) : "ANOMALY"); }
+ static void c_shutdown(void)
+ {
+     if (booted && h1_state_dirty()) state_out();
+@@ -376,7 +372,7 @@ static void c_shutdown(void)
+ static int c_halted(void) { return 0; }
+ 
+ static const core_t core = {
+-    ABI, "h1", "h1", H1_RELEASE, H1_SOURCE_URL, "h1", "MIT", 0, FLASH_SIZE,
++    ABI, "anomaly", "ANOMALY", H1_RELEASE, H1_SOURCE_URL, "anomaly", "MIT", 0, FLASH_SIZE,
+     {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"},
+     0, 0, &panel, &KEYMAP[0][0],
+     c_options, c_boot_options, c_init, c_tick, c_frame, c_idle, c_audio, c_midi_in, c_midi_out_take, c_dump,
+diff --git a/tools/build_rfm1.sh b/tools/build_rfm1.sh
+index ccac8d5..693efeb 100755
+--- a/tools/build_rfm1.sh
++++ b/tools/build_rfm1.sh
+@@ -6,10 +6,10 @@
+ set -e
+ cd "$(dirname "$0")/.."
+ mkdir -p build dist
+-clang --target=wasm32 -std=c99 -O2 -ffreestanding -fno-builtin -nostdlib -mnontrapping-fptoint -mbulk-memory \
+-    -msign-ext -mmutable-globals -mno-reference-types -mno-multivalue \
++clang --target=wasm32 -std=c99 -O2 -ffreestanding -fno-builtin -nostdlib -mno-nontrapping-fptoint -mno-bulk-memory \
++    -mno-sign-ext -mmutable-globals -mno-reference-types -mno-multivalue \
+     -Wall -Wextra -Wdouble-promotion -Wshadow -Wno-unused-parameter -fno-fast-math -ffp-contract=off \
+-    -Wl,--no-entry -Wl,--strip-all -Wl,-z,stack-size=131072 \
++    -Wl,--no-entry -Wl,--compress-relocations -Wl,--strip-all -Wl,-z,stack-size=131072 \
+     -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 \
+     -DH1_RELEASE="\"${1:-dev}\"" \
+     core/*.c port/rfm1/rfm1.c -o build/h1-core.wasm
+diff --git a/tools/pack_rfm1.py b/tools/pack_rfm1.py
+index 66b0964..fba4cd4 100644
+--- a/tools/pack_rfm1.py
++++ b/tools/pack_rfm1.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Turns build/h1-core.wasm into dist/h1.rfm1: adds the custom sections the .rfm1 format asks for
++"""Turns build/h1-core.wasm into dist/anomaly-0.5.0-alpha.rfm1: adds the custom sections the .rfm1 format asks for
+ (the "rfm1" manifest, "rfm1.credits", "rfm1.license.0") and checks the module first: its only
+ imports may be WASI's, its memory fixed in size, and every required export present.
+ 
+@@ -97,14 +97,14 @@ if not commit:
+         commit = ""
+ wasm = open(os.path.join(root, "build/h1-core.wasm"), "rb").read()
+ mem = check(wasm)
+-manifest = {"rfm1": 1, "abi": 6, "id": "h1", "name": "h1", "version": a.version,
++manifest = {"rfm1": 1, "abi": 6, "id": "anomaly", "name": "ANOMALY", "version": a.version,
+             "license": "MIT",
+-            "source_url": "https://github.com/jakehandy/h1" + ("@" + commit if commit else ""),
+-            "authors": ["Jake Handy"], "built_by": "h1 tools/build_rfm1.sh, clang wasm32",
++            "source_url": "https://github.com/cxsta13/anomaly-os/tree/h1-alpha",
++            "authors": ["Jake Handy (H1 core)", "Cxsta (ANOMALY design)"], "built_by": "h1 tools/build_rfm1.sh, clang wasm32",
+             "memory_mib": mem // (1024 * 1024)}
+ out = wasm + section("rfm1", json.dumps(manifest, indent=1).encode())
+-out += section("rfm1.credits", "h1, a firmware for the M-VAVE FM-1, by Jake Handy.\n".encode())
++out += section("rfm1.credits", "ANOMALY, based on H1 0.4.0 by Jake Handy (MIT).\n".encode())
+ out += section("rfm1.license.0", ("MIT\n" + open(os.path.join(root, "LICENSE"), encoding="utf-8").read()).encode())
+ os.makedirs(os.path.join(root, "dist"), exist_ok=True)
+-open(os.path.join(root, "dist/h1.rfm1"), "wb").write(out)
+-print("wrote dist/h1.rfm1, %d KB (%d MiB memory)" % (len(out) // 1024, mem >> 20))
++open(os.path.join(root, "dist/anomaly-0.5.0-alpha.rfm1"), "wb").write(out)
++print("wrote dist/anomaly-0.5.0-alpha.rfm1, %d KB (%d MiB memory)" % (len(out) // 1024, mem >> 20))

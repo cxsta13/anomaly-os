@@ -1,0 +1,11 @@
+# ANOMALY 0.5.0-alpha
+Experimental instrument based on the MIT-licensed H1 v0.4.0 by Jake Handy, commit d239dbf2133ad75c9c4cc6168c5a1ed64f959977.
+
+Open ANOMALY-0.5.0-alpha.html locally in Chrome/Safari and click Ativar áudio. Chrome supports Web MIDI, subject to browser security context. The HTML contains the same compiled DSP as the .rfm1 file. Alternatively import the .rfm1 in a compatible ABI-6 host (FM1 browser simulator). Not a hardware flash image.
+
+## Controls
+PRESETS selects the engine; ALGORITHM selects its patch; SELECT adjusts BPM on home, page inside settings. Keyboard is only for sound. FX tap: H1 effects; long FX: COLOR then SELECT cycles pages. GLO held: SYNC. REC: performance macro, EDIT+REC: macro settings. K1..K4 on macro page offset their modulation by -50..+50 (internally scaled). SEQ tap: random variation, hold: larger mutation, HOME+SEQ undo, EDIT+SEQ settings. PLAY toggles hold/latch. HOME held is panic. OCT buttons only change octave.
+ 
+12 H1 engines retain their source DSP and algorithms: COZY ORBIT KOI HAUNT TIDE URCHIN TWANG LAVA KNOT INK BARD TURBO. New DUB SIREN (4), SURGE (8), ANOMALY (8). SURGE holds rise until release, then impact/fall; in SYNC the first two knobs select beat subdivisions instead of free times. DUB starts at MIDI note frequency; PITCH is its upper bound (if note exceeds ceiling, it doesn't transpose down), RATE, DEPTH, TONE. Manual rate = REC forces the sweep. 
+FX page remains the H1 quick FX. Extra COLOR/MOTION/ECHO/REVERB/DECAY pages per-engine, default OFF; ECHO uses the original FX ECHO amount as send. Tape/BBD/dub/multi echoes and spring/plate/hall-inspired settings are lightweight approximations, not circuit/IR models. Spillover is partial shared-buffer smoothing, not separate dedicated tails. Fixed chain, no reverse delay/shimmer, no order editor yet. Original H1 art retained; three new engines have original minimal comic line art. The retained LFO and arp remain H1. No user-facing sequencer, recording, layers or capture (dormant legacy code remains). 
+This is a software-only test alpha. No physical hardware flash image, real-time CPU benchmark on FM1, or verified acoustic match to a physical dub siren. New sounds require listening and refinement. Existing H1 settings are not imported.
