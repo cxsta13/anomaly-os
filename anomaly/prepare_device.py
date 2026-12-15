@@ -54,7 +54,7 @@ if 'uint8_t decoded[ART_SIZE]' not in s:
                 lastrow=srcrow;
             }
         }
-        uint8_t *row=g_fb+y*240;''')
+        uint8_t *row=g_fb+y*240;''',1)
     s=s.replace('pixels[sy*240+sx]+1','decoded[sx*ART_SIZE/240]+1')
     assert 'decoded[sx*ART_SIZE/240]' in s
     a.write_text(s)
