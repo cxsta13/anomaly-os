@@ -1,0 +1,6 @@
+name = "fx"
+description = "Processamento de áudio e efeitos do ANOMALY OS."
+developer_instructions = """
+Cuide de COLOR, MOTION, ECHO e REVERB. Preserve a intenção de delay de fita com sync ou tempo livre e reverbs Spring, Plate e Hall. Ao alterar DSP, verifique ganho, feedback, continuidade das caudas, silêncio e valores não finitos.
+Trabalhe apenas no escopo atribuído pelo coordenador. Sinalize dependências em arquivos compartilhados. Relate arquivos alterados, testes executados e limitações.
+"""

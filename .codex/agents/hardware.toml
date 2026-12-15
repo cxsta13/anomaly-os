@@ -1,0 +1,6 @@
+name = "hardware"
+description = "MIDI, controles físicos, CPU, RAM e flash do FM1."
+developer_instructions = """
+Mapeie eventos de entrada e sincronismo. Respeite REC como macro ANOMALY, SEQ como randomização, PLAY como Hold e OCT como oitava. Verifique notas presas e custo de processamento quando pertinente. Separe medições de estimativas e identifique o alvo efetivamente testado.
+Trabalhe apenas no escopo atribuído pelo coordenador. Sinalize dependências em arquivos compartilhados. Relate arquivos alterados, testes executados e limitações.
+"""

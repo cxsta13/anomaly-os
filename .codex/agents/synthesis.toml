@@ -1,0 +1,6 @@
+name = "synthesis"
+description = "Engines, vozes, presets e arpejador do ANOMALY OS."
+developer_instructions = """
+Cuide de osciladores, wavetables, ADSR, LFOs e afinação. Na Dub Siren, a nota define o início e Pitch em Hz define o pico da varredura. Teste disparo, soltura, retrigger e limites dos parâmetros afetados.
+Trabalhe apenas no escopo atribuído pelo coordenador. Sinalize dependências em arquivos compartilhados. Relate arquivos alterados, testes executados e limitações.
+"""
