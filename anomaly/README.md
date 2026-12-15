@@ -1,11 +1,14 @@
-# ANOMALY 0.5.0-alpha
-Experimental instrument based on the MIT-licensed H1 v0.4.0 by Jake Handy, commit d239dbf2133ad75c9c4cc6168c5a1ed64f959977.
+# ANOMALY OS 0.6.0 Vintage — test alpha
 
-Open ANOMALY-0.5.0-alpha.html locally in Chrome/Safari and click Ativar áudio. Chrome supports Web MIDI, subject to browser security context. The HTML contains the same compiled DSP as the .rfm1 file. Alternatively import the .rfm1 in a compatible ABI-6 host (FM1 browser simulator). Not a hardware flash image.
+Base: MIT H1 v0.4.0 by Jake Handy, d239dbf2133ad75c9c4cc6168c5a1ed64f959977. Retains the 12 selected H1 synth engines and preset algorithms, with names REEL, ORBIT, ATOM, PHANTOM, PLASMA, MUTANT, SPRING, MELTDOWN, PARADOX, VENOM, RELIC, CHROME, plus DUB SIREN, SURGE, ANOMALY. Original approved illustrations indexed to 31 colors at 240x240; short title on entry, momentary knob values, audio-reactive lightweight picture motion.
+
+## PC/Mac
+Extract the ZIP and open ANOMALY-0.6.0-vintage.html in Chrome or Edge. Activate audio; use computer keys or MIDI USB. For MIDI, if the browser blocks file://, serve via python3 -m http.server 8000 and open localhost:8000. Same WASM DSP as RemoteFM1.
+
+## RemoteFM1
+Import anomaly-0.6.0-vintage.rfm1. Software only, ABI-6. Not a hardware flash image. No hardware CPU or memory validation; new artwork uses approx. 865 KB of immutable image data. Fresh settings, no previous state migration.
 
 ## Controls
-PRESETS selects the engine; ALGORITHM selects its patch; SELECT adjusts BPM on home, page inside settings. Keyboard is only for sound. FX tap: H1 effects; long FX: COLOR then SELECT cycles pages. GLO held: SYNC. REC: performance macro, EDIT+REC: macro settings. K1..K4 on macro page offset their modulation by -50..+50 (internally scaled). SEQ tap: random variation, hold: larger mutation, HOME+SEQ undo, EDIT+SEQ settings. PLAY toggles hold/latch. HOME held is panic. OCT buttons only change octave.
- 
-12 H1 engines retain their source DSP and algorithms: COZY ORBIT KOI HAUNT TIDE URCHIN TWANG LAVA KNOT INK BARD TURBO. New DUB SIREN (4), SURGE (8), ANOMALY (8). SURGE holds rise until release, then impact/fall; in SYNC the first two knobs select beat subdivisions instead of free times. DUB starts at MIDI note frequency; PITCH is its upper bound (if note exceeds ceiling, it doesn't transpose down), RATE, DEPTH, TONE. Manual rate = REC forces the sweep. 
-FX page remains the H1 quick FX. Extra COLOR/MOTION/ECHO/REVERB/DECAY pages per-engine, default OFF; ECHO uses the original FX ECHO amount as send. Tape/BBD/dub/multi echoes and spring/plate/hall-inspired settings are lightweight approximations, not circuit/IR models. Spillover is partial shared-buffer smoothing, not separate dedicated tails. Fixed chain, no reverse delay/shimmer, no order editor yet. Original H1 art retained; three new engines have original minimal comic line art. The retained LFO and arp remain H1. No user-facing sequencer, recording, layers or capture (dormant legacy code remains). 
-This is a software-only test alpha. No physical hardware flash image, real-time CPU benchmark on FM1, or verified acoustic match to a physical dub siren. New sounds require listening and refinement. Existing H1 settings are not imported.
+ALGORITHM chooses engine; PRESETS chooses patch. SELECT home: BPM; inside FX: COLOR / MOTION / ECHO / REVERB. FX opens single four-module tab. K1..K4 edit current controls. COLOR PREAMP/TUBE/FUZZ/FOLD/COMP retained; TONE while Color is off adjusts original global tone. MOTION CHORUS/PHASER/FLANGER/VIBRATO/TREMOLO/LESLIE retained. ECHO tape/BBD/dub/multi, free/sync, TIME, FEEDBACK, MIX. REVERB spring/plate/hall, decay/damp/mix. No DECAY effect module; ENV ADSR retained. FX stored per engine (GLOBAL/PLAY FX EACH default, ALL optional). Fixed chain; no reordering editor. Delay/reverb are lightweight approximations, with shared-buffer spillover smoothing rather than separate tails. Longest subdivisions are limited to the delay buffer.
+GLO hold: sync options. REC: momentary ANOMALY macro; EDIT+REC: macro settings. SEQ variation; hold larger mutation; HOME+SEQ undo; EDIT+SEQ random configuration. PLAY latch; OCT only octave; ARP H1. No recording/capture or motion recording. SAVE long resets patch. HOME long panic.
+Dub starts from MIDI note, ceiling in Hz; at higher MIDI notes than ceiling the MIDI note remains the lower bound. Surge rises while held and impacts/falls on release with independent times. Sounds require listening and refinement.
