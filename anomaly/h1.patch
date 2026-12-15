@@ -1492,7 +1492,7 @@ index 66b0964..6f5a3b4 100644
  wasm = open(os.path.join(root, "build/h1-core.wasm"), "rb").read()
  mem = check(wasm)
 -manifest = {"rfm1": 1, "abi": 6, "id": "h1", "name": "h1", "version": a.version,
-+manifest = {"rfm1": 1, "abi": 6, "id": "anomaly_vintage", "name": "ANOMALY", "version": a.version,
++manifest = {"rfm1": 1, "abi": 6, "id": "anomaly", "name": "ANOMALY", "version": a.version,
              "license": "MIT",
 -            "source_url": "https://github.com/jakehandy/h1" + ("@" + commit if commit else ""),
 -            "authors": ["Jake Handy"], "built_by": "h1 tools/build_rfm1.sh, clang wasm32",
