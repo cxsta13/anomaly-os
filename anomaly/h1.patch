@@ -1,9 +1,9 @@
 diff --git a/core/art.c b/core/art.c
 new file mode 100644
-index 0000000..66fc09c
+index 0000000..32544ca
 --- /dev/null
 +++ b/core/art.c
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,199 @@
 +/* Indexed illustration assets, palette and cheap per-row modulation, no audio allocations. */
 +#include "art.h"
 +#include "dsp.h"
@@ -16,6 +16,18 @@ index 0000000..66fc09c
 +void art_palette(uint16_t *pal,int inst,f32 bright,f32 dim) {
 +    int j;
 +    pal[0]=0;
++    if(inst==INST_DUB) {
++        /* Vintage copper -> burnt orange -> ochre -> ivory ink ramp. */
++        static const uint8_t stops[5][3]={{0,0,0},{92,24,18},{185,72,38},{235,163,60},{255,239,191}};
++        for(j=1;j<256;j++){
++            int q=j*4, i=q>>8, t=q&255;
++            int r=(stops[i][0]*(256-t)+stops[i+1][0]*t)>>8;
++            int g=(stops[i][1]*(256-t)+stops[i+1][1]*t)>>8;
++            int b=(stops[i][2]*(256-t)+stops[i+1][2]*t)>>8;
++            pal[j]=rgb565(r,g,b,bright);
++        }
++        return;
++    }
 +    for(j=0;j<31;j++) pal[j+1]=rgb565(art_pal[inst][j][0],art_pal[inst][j][1],art_pal[inst][j][2],bright*dim);
 +    for(j=32;j<256;j++)pal[j]=rgb565(255,231,189,bright*(j-32)/223.0f);
 +}
@@ -49,16 +61,159 @@ index 0000000..66fc09c
 +        if((y&15)==0)G_POLL();
 +    }
 +}
++
++/* ANOMALY GFX v1 -- DUB: an original comic-book sound-system scene.
++ * The entire picture is rendered using native anti-aliased H1 primitives.
++ * No picture bitmap, no extra framebuffer, no audio-thread work.
++ * Copper shadows and gold paper highlights share an intensity-indexed palette.
++ */
++static void comic_quad(const f32 *p,f32 fill,f32 stroke) {
++    g_mode(G_PAINT);g_fill(p,4,fill);
++    g_mode(G_MAX);g_poly(p,4,1,1.8f,stroke);
++}
++static void comic_bolt(f32 x,f32 y,f32 k,f32 a) {
++    /* Joined convex quads form a single sharp zig-zag. */
++    f32 p[]={x+25*k,y-12*k,x-5*k,y+10*k,x+8*k,y+10*k,x+12*k,y+5*k};
++    f32 q[]={x+12*k,y+5*k,x+8*k,y+10*k,x-8*k,y+34*k,x+26*k,y+5*k};
++    g_mode(G_MAX);g_fill(p,4,a);g_fill(q,4,a);
++}
++static void dub_cone(f32 x,f32 y,f32 rx,f32 ry,f32 pulse,int small) {
++    int j;
++    g_mode(G_PAINT);
++    g_ellipse(x,y,rx+2.0f,ry+2.0f,0,0.08f);
++    g_ellipse(x,y,rx,ry,0,0.74f);
++    g_ellipse(x,y,rx-2.8f,ry-2.8f,0,0.03f);
++    g_ellipse(x,y,rx-5.0f,ry-5.0f,0,0.46f);
++    g_ellipse(x+.7f,y+.7f,rx-7.1f,ry-7.1f,0,0.26f);
++    /* The bevel and paper highlights have a carved, screenprinted edge. */
++    g_mode(G_MAX);
++    g_ellipse(x,y,rx-4.4f,ry-4.4f,1.1f,0.94f);
++    g_ellipse(x+.4f,y+.6f,rx-8.1f,ry-8.1f,0.9f,0.57f);
++    for(j=0;j<3;j++){
++        f32 r=rx-10.0f-j*2.8f;
++        if(r>4.0f)g_arc(x,y,r,.08f,.46f,0.85f,0.60f-j*.09f);
++    }
++    /* A small striped crescent simulates engraved cone shading. */
++    for(j=0;j<(small?9:15);j++){
++        f32 a=.30f+j*.026f,c=tsin(a+.25f),s=tsin(a);
++        f32 r=rx-7.5f,ri=r*(.63f+.1f*tsin(a*7));
++        g_line(x+c*ri,y+s*ri*ry/rx,x+c*r,y+s*r*ry/rx,.65f,.56f);
++    }
++    g_mode(G_PAINT);
++    g_ellipse(x,y,rx*.32f+pulse*(small?1.1f:2.5f),ry*.32f+pulse*1.6f,0,.08f);
++    g_mode(G_MAX);
++    g_arc(x-.1f,y-.2f,rx*.28f+pulse*.8f,.48f,.86f,1.2f,.77f);
++    g_disc(x-rx*.10f,y-ry*.12f,.9f,.93f);
++    /* Fixing screws on the frame. */
++    for(j=0;j<4;j++){
++        f32 a=.125f+j*.25f,c=tsin(a+.25f),s=tsin(a);
++        g_disc(x+(rx+2.7f)*c,y+(ry+2.7f)*s,1.3f,.82f);
++        g_line(x+(rx+2.7f)*c-.6f,y+(ry+2.7f)*s,x+(rx+2.7f)*c+.6f,y+(ry+2.7f)*s,.6f,.11f);
++    }
++}
++static void dub_smoke(f32 x,f32 y,f32 s) {
++    /* Inked, overlapping lobes instead of blurred glow. */
++    g_mode(G_PAINT);
++    g_disc(x-9*s,y+1*s,9*s,.34f);
++    g_disc(x,y-4*s,11*s,.53f);
++    g_disc(x+10*s,y+2*s,8*s,.31f);
++    g_mode(G_MAX);
++    g_arc(x-9*s,y+s,9*s,.40f,.75f,1.1f,.68f);
++    g_arc(x,y-4*s,11*s,.57f,.99f,1.15f,.75f);
++    g_arc(x+10*s,y+2*s,8*s,.71f,1.07f,1.1f,.61f);
++    g_mode(G_PAINT);
++    g_arc(x-1*s,y+1*s,6*s,.19f,.57f,1.2f,0.06f);
++    g_arc(x+6*s,y+2*s,5*s,.0f,.32f,1.15f,.11f);
++    g_mode(G_MAX);
++}
++void art_dub_draw(const Vis *v,int animated,f32 dim) {
++    f32 amp=animated?sat(v->level*3.8f):0.0f;
++    f32 t=animated?v->t:0.0f;
++    f32 pulse=amp*(.55f+.45f*absf(tsin(t*(1.0f+4.0f*v->k[1]))));
++    int i,x,y;
++    /* Backdrop: sparse jagged ink rays, anchored to the horn. */
++    g_dim(1.0f);
++    for(i=0;i<10;i++){
++        f32 a=.52f+i*.055f, c=tsin(a+.25f),s=tsin(a),r=49.0f+(i%3)*4.0f;
++        f32 d=(i%2?15.0f:26.0f)+amp*8.0f;
++        f32 p[]={121+c*r-s*5,81+s*r+c*5,121+c*(r+d),81+s*(r+d),121+c*r+s*5,81+s*r-c*5};
++        g_fill(p,3,.44f+.20f*pulse);
++    }
++    comic_bolt(178,44,1.15f,.88f);
++    comic_bolt(202,72,.75f,.66f+.15f*pulse);
++    /* Sound rays move outwards when played. Angle stays fixed so the art has no wobble. */
++    for(i=0;i<3;i++){
++        f32 phase=fractf(t*(.45f+1.2f*v->k[1])+i*.3333f);
++        f32 r=26.0f+phase*45.0f;
++        f32 a=.17f+amp*(1.0f-phase)*.71f;
++        g_arc(157,66,r,.82f,.09f+1.0f,1.4f+amp,a);
++    }
++    /* Heavy cabinet in three-quarter perspective. */
++    comic_quad((f32[]){28,128,60,114,60,202,29,192},.22f,.65f);
++    comic_quad((f32[]){60,114,199,126,199,210,60,202},.46f,.88f);
++    comic_quad((f32[]){34,132,54,122,54,190,34,185},.09f,.43f);
++    for(i=0;i<7;i++)g_line(38,137+i*7,50,131+i*7,1.2f,.43f);
++    comic_quad((f32[]){65,120,129,125,129,199,65,195},.15f,.64f);
++    comic_quad((f32[]){134,125,194,131,194,203,134,199},.14f,.61f);
++    dub_cone(97,159,27,30,pulse,0);
++    dub_cone(164,165,25,29,pulse,0);
++    /* Metal corners and lower feet. */
++    g_line(62,121,62,195,2.2f,.83f);
++    g_line(132,127,132,199,2.0f,.65f);
++    g_line(66,198,195,206,1.3f,.79f);
++    g_mode(G_PAINT);g_rect(67,205,15,6,.18f);g_rect(177,210,14,5,.19f);g_mode(G_MAX);
++    /* Two midrange boxes. */
++    comic_quad((f32[]){50,79,79,68,79,115,50,123},.24f,.66f);
++    comic_quad((f32[]){79,68,177,77,177,124,79,115},.48f,.86f);
++    comic_quad((f32[]){55,83,73,76,73,112,55,117},.09f,.47f);
++    for(i=0;i<4;i++)g_line(58,86+i*7,69,81+i*7,1.0f,.48f);
++    comic_quad((f32[]){83,73,126,77,126,114,83,110},.14f,.58f);
++    comic_quad((f32[]){130,77,172,81,172,119,130,115},.14f,.58f);
++    dub_cone(104,93,17,16,pulse,1);
++    dub_cone(151,98,17,16,pulse,1);
++    /* Horn box: flare mouth, throat and alternating bevels. */
++    comic_quad((f32[]){92,40,113,31,113,71,92,79},.23f,.72f);
++    comic_quad((f32[]){113,31,170,41,170,80,113,71},.56f,.92f);
++    comic_quad((f32[]){118,37,165,45,165,74,118,67},.11f,.57f);
++    comic_quad((f32[]){120,39,141,51,141,61,120,65},.43f,.72f);
++    comic_quad((f32[]){163,47,144,52,144,61,163,72},.35f,.61f);
++    comic_quad((f32[]){120,39,163,47,144,52,141,51},.57f,.77f);
++    comic_quad((f32[]){120,65,141,61,144,61,163,72},.23f,.55f);
++    g_mode(G_PAINT);g_rect(141,52,4,9,.02f);g_mode(G_MAX);
++    g_line(96,44,108,39,1.2f,.58f);
++    for(i=0;i<4;i++)g_line(96,49+i*5,108,44+i*5,.75f,.45f);
++    /* Little pilot light, proportional to the played level. */
++    g_disc(161,77,1.5f,.45f+.55f*amp);
++    /* Engraved dust clouds at the bottom, with a small rise during notes. */
++    dub_smoke(30,185,1.05f); dub_smoke(49,204,1.05f);
++    dub_smoke(206,188,1.05f);dub_smoke(187,211,1.10f);
++    dub_smoke(85,216,1.0f);dub_smoke(147,220,1.04f);
++    if(amp>.05f){dub_smoke(215,158-4*pulse,.62f);dub_smoke(23,158-3*pulse,.57f);}
++    /* A four-pixel screenprint lattice: physically native dots, only on midtone ink.
++       Keeps contours and dark background clean; no per-dot calls to the renderer. */
++    for(y=0;y<240;y++) {
++        uint8_t *row=g_fb+y*240;
++        for(x=0;x<240;x++){
++            unsigned a=row[x];
++            if(a>48&&a<176 && ((x+((y&2)?2:0))&3)==0 && (y&3)==0)
++                a=(a*2)/5;
++            row[x]=(uint8_t)((f32)a*dim+.5f);
++        }
++        if((y&15)==0)G_POLL();
++    }
++    g_mode(G_MAX);g_dim(1.0f);
++}
 diff --git a/core/art.h b/core/art.h
 new file mode 100644
-index 0000000..50210bd
+index 0000000..0831247
 --- /dev/null
 +++ b/core/art.h
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +#pragma once
 +#include "internal.h"
 +void art_palette(uint16_t *pal, int inst, f32 bright, f32 dim);
 +void art_composite(const Vis *vis,int inst,int animated,int hud_mask,int name_visible);
++void art_dub_draw(const Vis *vis,int animated,f32 dim);
 diff --git a/core/fx.c b/core/fx.c
 index bccd826..741f08b 100644
 --- a/core/fx.c
@@ -263,7 +418,7 @@ index 572802b..e934c05 100644
          : size == H1_VERSION_5_SIZE ? 5u : size == H1_VERSION_4_SIZE ? 4u : 0u;
 diff --git a/core/inst_anomaly.c b/core/inst_anomaly.c
 new file mode 100644
-index 0000000..d70af03
+index 0000000..bca8cb4
 --- /dev/null
 +++ b/core/inst_anomaly.c
 @@ -0,0 +1,140 @@
@@ -404,14 +559,14 @@ index 0000000..d70af03
 +    g_beam(100,cy+24,72,209,3,30,0.6f,0.05f,1);g_beam(140,cy+24,168,209,3,30,0.6f,0.05f,1);
 +    g_text(120,196,"ANOMALY",14,1.8f,0.9f,1);
 +}
-+const InstDef inst_dub={"DUB SIREN",{246,171,93},{"PITCH","RATE","DEPTH","TONE"},{"SINE I","SINE II","TEST TONE","SQUARE"},{{62,48,100,35},0,{0,0,100,12},{0,45,0,0},{22,3,9,45},{0,3,1,60},{0,0,0}},0.36f,noop,note,dub,0,dub_draw};
-+const InstDef inst_surge={"SURGE",{244,91,78},{"RISE","FALL","IMPACT","TEXTURE"},{"WHITEOUT","SUPERNOVA","GRAVITY","METALSTORM","INFINITY","IMPLOSION","THUNDER","WORMHOLE"},{{68,62,78,36},0,{0,0,100,10},{0,45,0,0},{10,3,15,50},{0,3,1,60},{0,0,0}},0.43f,noop,note,surge,0,surge_draw};
-+const InstDef inst_anomaly={"ANOMALY",{123,224,185},{"SHAPE","MOTION","MUTATION","CHAOS"},{"DEATH RAY","TELEPORT","CONTACT","KAPOW","SHORTWAVE","MUTANT","TIME WARP","HYPNOSIS"},{{42,45,50,25},0,{0,38,84,35},{0,45,0,0},{20,3,16,45},{0,3,1,60},{0,0,0}},0.3f,noop,note,anomaly,0,anomaly_draw};
++const InstDef inst_dub={"DUB SIREN",{246,171,93},{"PITCH","RATE","DEPTH","TONE"},{"SINE I","SINE II","TEST TONE","SQUARE"},{{62,48,100,35},0,{0,0,100,12},{0,45,0,0},{22,3,9,45},{0,3,1,60},{0,0,0}},0.36f,noop,note,dub,0, 0};
++const InstDef inst_surge={"SURGE",{244,91,78},{"RISE","FALL","IMPACT","TEXTURE"},{"WHITEOUT","SUPERNOVA","GRAVITY","METALSTORM","INFINITY","IMPLOSION","THUNDER","WORMHOLE"},{{68,62,78,36},0,{0,0,100,10},{0,45,0,0},{10,3,15,50},{0,3,1,60},{0,0,0}},0.43f,noop,note,surge,0, 0};
++const InstDef inst_anomaly={"ANOMALY",{123,224,185},{"SHAPE","MOTION","MUTATION","CHAOS"},{"DEATH RAY","TELEPORT","CONTACT","KAPOW","SHORTWAVE","MUTANT","TIME WARP","HYPNOSIS"},{{42,45,50,25},0,{0,38,84,35},{0,45,0,0},{20,3,16,45},{0,3,1,60},{0,0,0}},0.3f,noop,note,anomaly,0, 0};
 diff --git a/core/inst_bard.c b/core/inst_bard.c
-index 9752048..d2cb6a1 100644
+index 9752048..007777b 100644
 --- a/core/inst_bard.c
 +++ b/core/inst_bard.c
-@@ -841,8 +841,8 @@ static SMALL void bard_draw(const Vis *vis)
+@@ -841,11 +841,11 @@ static SMALL void bard_draw(const Vis *vis)
  }
  
  const InstDef inst_bard = {
@@ -422,11 +577,15 @@ index 9752048..d2cb6a1 100644
      {"DRONE", "COURSE", "BITE", "AGE"},
      {"LUTE", "HARP", "PSALTERY", "GURDY", "REBEC", "SHAWM", "BAGPIPE", "ORGAN"},
      {{30, 35, 50, 10}, 0, {2, 55, 100, 46}, {0, 55, 0, 0}, {10, 4, 34, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    bard_block, bard_note, bard_render, bard_post, bard_draw,
++    bard_block, bard_note, bard_render, bard_post, 0,
+ };
 diff --git a/core/inst_cozy.c b/core/inst_cozy.c
-index 526817f..8d6c6c8 100644
+index 526817f..9682cfb 100644
 --- a/core/inst_cozy.c
 +++ b/core/inst_cozy.c
-@@ -605,8 +605,8 @@ static SMALL void cozy_draw(const Vis *vis)
+@@ -605,11 +605,11 @@ static SMALL void cozy_draw(const Vis *vis)
  }
  
  const InstDef inst_cozy = {
@@ -437,11 +596,15 @@ index 526817f..8d6c6c8 100644
      {"DUST", "WOW", "MUFFLE", "SWAY"},
      {"TINE", "REED", "FELT", "TAPE", "VIBES", "DUSK", "TOY", "RADIO"},
      {{35, 30, 35, 25}, 0, {0, 60, 100, 50}, {0, 55, 0, 0}, {8, 4, 30, 42}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    cozy_block, cozy_note, cozy_render, cozy_post, cozy_draw,
++    cozy_block, cozy_note, cozy_render, cozy_post, 0,
+ };
 diff --git a/core/inst_haunt.c b/core/inst_haunt.c
-index 589ee8b..f95f29d 100644
+index 589ee8b..8c73cbd 100644
 --- a/core/inst_haunt.c
 +++ b/core/inst_haunt.c
-@@ -644,8 +644,8 @@ static SMALL void haunt_draw(const Vis *vis)
+@@ -644,11 +644,11 @@ static SMALL void haunt_draw(const Vis *vis)
  }
  
  const InstDef inst_haunt = {
@@ -452,11 +615,15 @@ index 589ee8b..f95f29d 100644
      {"FOG", "DREAD", "SHIVER", "DEPTH"},
      {"SEANCE", "CRYPT", "WRAITH", "STATIC", "CHOIR", "BELLS", "DEEP", "VOID"},
      {{35, 30, 20, 30}, 0, {64, 60, 85, 80}, {5, 12, 22, 2}, {34, 6, 78, 42}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    haunt_block, haunt_note, haunt_render, 0, haunt_draw,
++    haunt_block, haunt_note, haunt_render, 0, 0,
+ };
 diff --git a/core/inst_ink.c b/core/inst_ink.c
-index 3cfa248..570e34b 100644
+index 3cfa248..a957530 100644
 --- a/core/inst_ink.c
 +++ b/core/inst_ink.c
-@@ -343,8 +343,8 @@ static SMALL void ink_draw(const Vis *vis)
+@@ -343,11 +343,11 @@ static SMALL void ink_draw(const Vis *vis)
  }
  
  const InstDef inst_ink = {
@@ -467,11 +634,15 @@ index 3cfa248..570e34b 100644
      {"SLIDE", "SHAKE", "PRESS", "DRY"},
      {"BRUSH", "REED", "FLUTE", "ERHU", "WHISTLE", "THEREMIN", "FUZZ", "GLITCH"},
      {{35, 30, 50, 10}, 0, {12, 50, 85, 40}, {0, 55, 0, 0}, {22, 4, 30, 55}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.28f,
+-    ink_block, ink_note, ink_render, 0, ink_draw,
++    ink_block, ink_note, ink_render, 0, 0,
+ };
 diff --git a/core/inst_knot.c b/core/inst_knot.c
-index 0a05de4..a63d7c8 100644
+index 0a05de4..93028b6 100644
 --- a/core/inst_knot.c
 +++ b/core/inst_knot.c
-@@ -287,8 +287,8 @@ static void knot_draw(const Vis *vis)
+@@ -287,11 +287,11 @@ static void knot_draw(const Vis *vis)
  }
  
  const InstDef inst_knot = {
@@ -482,11 +653,15 @@ index 0a05de4..a63d7c8 100644
      {"BLOOM", "RING", "TWIST", "WARP"},
      {"PURE", "BELL", "GLASS", "ORGAN", "GONG", "BOX", "CHIME", "VOID"},
      {{35, 60, 12, 0}, 0, {0, 60, 100, 78}, {0, 55, 0, 0}, {12, 4, 38, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.27f,
+-    knot_block, knot_note, knot_render, 0, knot_draw,
++    knot_block, knot_note, knot_render, 0, 0,
+ };
 diff --git a/core/inst_koi.c b/core/inst_koi.c
-index 14001ce..a441d10 100644
+index 14001ce..3dae80f 100644
 --- a/core/inst_koi.c
 +++ b/core/inst_koi.c
-@@ -684,8 +684,8 @@ static SMALL void koi_draw(const Vis *vis)
+@@ -684,11 +684,11 @@ static SMALL void koi_draw(const Vis *vis)
  }
  
  const InstDef inst_koi = {
@@ -497,11 +672,15 @@ index 14001ce..a441d10 100644
      {"MALLET", "RIPPLE", "LINGER", "SINK"},
      {"PAN", "TONGUE", "KALIMBA", "MARIMBA", "DROPS", "GAMELAN", "BOWL", "RAIN"},
      {{50, 30, 50, 8}, 0, {0, 60, 100, 78}, {0, 55, 0, 0}, {22, 5, 46, 55}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    koi_block, koi_note, koi_render, koi_post, koi_draw,
++    koi_block, koi_note, koi_render, koi_post, 0,
+ };
 diff --git a/core/inst_lava.c b/core/inst_lava.c
-index e91a347..381d852 100644
+index e91a347..43fc95c 100644
 --- a/core/inst_lava.c
 +++ b/core/inst_lava.c
-@@ -309,8 +309,8 @@ static void lava_draw(const Vis *vis)
+@@ -309,11 +309,11 @@ static void lava_draw(const Vis *vis)
  }
  
  const InstDef inst_lava = {
@@ -512,11 +691,15 @@ index e91a347..381d852 100644
      {"FOLD", "HEAT", "LEAN", "SUB"},
      {"MOLTEN", "ACID", "SQUARE", "GROWL", "REED", "HOLLOW", "SHRED", "QUAKE", "HOOVER"},
      {{35, 50, 0, 30}, 0, {0, 55, 80, 30}, {0, 55, 0, 0}, {0, 3, 10, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    lava_block, lava_note, lava_render, 0, lava_draw,
++    lava_block, lava_note, lava_render, 0, 0,
+ };
 diff --git a/core/inst_orbit.c b/core/inst_orbit.c
-index 28e061b..79354e9 100644
+index 28e061b..791d039 100644
 --- a/core/inst_orbit.c
 +++ b/core/inst_orbit.c
-@@ -578,7 +578,7 @@ static SMALL void orbit_draw(const Vis *vis)
+@@ -578,10 +578,10 @@ static SMALL void orbit_draw(const Vis *vis)
  
  const InstDef inst_orbit = {
      "ORBIT",
@@ -525,11 +708,15 @@ index 28e061b..79354e9 100644
      {"SWEEP", "SPIN", "SHIMMER", "GRAVITY"},
      {"NEBULA", "DRIFT", "PULSAR", "COMET", "QUASAR", "RADIO", "WARP", "HOLE"},
      {{55, 30, 35, 15}, 0, {34, 60, 85, 72}, {0, 55, 0, 0}, {30, 5, 66, 52}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    orbit_block, orbit_note, orbit_render, 0, orbit_draw,
++    orbit_block, orbit_note, orbit_render, 0, 0,
+ };
 diff --git a/core/inst_tide.c b/core/inst_tide.c
-index 43878a9..2c3496d 100644
+index 43878a9..2a1590e 100644
 --- a/core/inst_tide.c
 +++ b/core/inst_tide.c
-@@ -487,8 +487,8 @@ static void tide_draw(const Vis *vis)
+@@ -487,11 +487,11 @@ static void tide_draw(const Vis *vis)
  }
  
  const InstDef inst_tide = {
@@ -540,11 +727,15 @@ index 43878a9..2c3496d 100644
      {"GLOW", "HALO", "DRIFT", "SURGE"},
      {"MOON", "SUN", "ECLIPSE", "AURORA", "STORM", "FOG", "COMET", "ABYSS"},
      {{55, 25, 35, 30}, 0, {55, 60, 80, 62}, {0, 55, 0, 0}, {20, 4, 45, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    tide_block, tide_note, tide_render, 0, tide_draw,
++    tide_block, tide_note, tide_render, 0, 0,
+ };
 diff --git a/core/inst_turbo.c b/core/inst_turbo.c
-index 3c7c01f..c6dd033 100644
+index 3c7c01f..ad2f88f 100644
 --- a/core/inst_turbo.c
 +++ b/core/inst_turbo.c
-@@ -536,8 +536,8 @@ static SMALL void turbo_draw(const Vis *vis)
+@@ -536,11 +536,11 @@ static SMALL void turbo_draw(const Vis *vis)
  }
  
  const InstDef inst_turbo = {
@@ -555,11 +746,15 @@ index 3c7c01f..c6dd033 100644
      {"CHORUS", "TAPE", "GLARE", "DRIVE"},
      {"CRUISE", "KEYS", "SLAP", "BRASS", "MALL", "LEAD", "ARCADE", "NIGHT"},
      {{45, 20, 55, 25}, 0, {4, 58, 70, 52}, {0, 55, 0, 0}, {24, 4, 40, 55}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.26f,
+-    turbo_block, turbo_note, turbo_render, 0, turbo_draw,
++    turbo_block, turbo_note, turbo_render, 0, 0,
+ };
 diff --git a/core/inst_twang.c b/core/inst_twang.c
-index 26964b2..65d4e69 100644
+index 26964b2..4a57225 100644
 --- a/core/inst_twang.c
 +++ b/core/inst_twang.c
-@@ -398,8 +398,8 @@ static SMALL void twang_draw(const Vis *vis)
+@@ -398,11 +398,11 @@ static SMALL void twang_draw(const Vis *vis)
  }
  
  const InstDef inst_twang = {
@@ -570,11 +765,15 @@ index 26964b2..65d4e69 100644
      {"DAMP", "PICK", "TONE", "BUZZ"},
      {"HARP", "NYLON", "TWELVE", "SITAR", "BANJO", "KOTO", "BASS", "BOW"},
      {{25, 35, 45, 0}, 0, {0, 50, 100, 38}, {0, 55, 0, 0}, {14, 3, 22, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+-    twang_block, twang_note, twang_render, twang_post, twang_draw,
++    twang_block, twang_note, twang_render, twang_post, 0,
+ };
 diff --git a/core/inst_urchin.c b/core/inst_urchin.c
-index 7043562..5d4e952 100644
+index 7043562..59c967a 100644
 --- a/core/inst_urchin.c
 +++ b/core/inst_urchin.c
-@@ -332,8 +332,8 @@ static SMALL void urchin_draw(const Vis *vis)
+@@ -332,11 +332,11 @@ static SMALL void urchin_draw(const Vis *vis)
  }
  
  const InstDef inst_urchin = {
@@ -585,6 +784,10 @@ index 7043562..5d4e952 100644
      {"RATIO", "DEPTH", "FUZZ", "TAIL"},
      {"KEYS", "BELL", "BASS", "BRASS", "ORGAN", "GLASS", "METAL", "CHAOS"},
      {{20, 45, 8, 45}, 0, {0, 40, 60, 30}, {0, 55, 0, 0}, {18, 3, 20, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.26f,
+-    urchin_block, urchin_note, urchin_render, 0, urchin_draw,
++    urchin_block, urchin_note, urchin_render, 0, 0,
+ };
 diff --git a/core/internal.h b/core/internal.h
 index bf3d1cc..f47b455 100644
 --- a/core/internal.h
@@ -719,7 +922,7 @@ index d092731..f03e035 100644
      }
  
 diff --git a/core/ui.c b/core/ui.c
-index 536afd5..dd73346 100644
+index 536afd5..e8ac1b3 100644
 --- a/core/ui.c
 +++ b/core/ui.c
 @@ -23,6 +23,7 @@
@@ -876,6 +1079,21 @@ index 536afd5..dd73346 100644
 -                st.hud ^= 1;
 -                mark_dirty();
 -            }
+-        }
+-        return;
+-    }
+-    if (btn == H1_BTN_EDIT)
+-        edit_at = master_raw;
+-    btn_held |= 1u << btn;
+-    btn_ms[btn] = now;
+-    btn_fired[btn] = 0;
+-    if (clear_all) {                             /* asked "TAP REC: CLEAR ALL": REC clears, anything else is a no */
+-        clear_all = 0;
+-        if (btn == H1_BTN_REC) {
+-            btn_fired[btn] = 3;
+-            eng_post(EV_CLEAR, 0);
+-            toast("ALL CLEARED", 0, 0, 0, -1);
+-            return;
 +static uint8_t undo_knobs[4], undo_inst, undo_algo, undo_valid;
 +static uint32_t patch_rng=0x4f12ac67;
 +static void randomize(int large) {
@@ -903,24 +1121,9 @@ index 536afd5..dd73346 100644
 +        case H1_BTN_EDIT:page=PG_HOME;st.hud=0;for(int i=0;i<4;i++)knob_touch[i]=0;break;
 +        default:break;
          }
-         return;
-     }
--    if (btn == H1_BTN_EDIT)
--        edit_at = master_raw;
--    btn_held |= 1u << btn;
--    btn_ms[btn] = now;
--    btn_fired[btn] = 0;
--    if (clear_all) {                             /* asked "TAP REC: CLEAR ALL": REC clears, anything else is a no */
--        clear_all = 0;
--        if (btn == H1_BTN_REC) {
--            btn_fired[btn] = 3;
--            eng_post(EV_CLEAR, 0);
--            toast("ALL CLEARED", 0, 0, 0, -1);
--            return;
--        }
 -    }
 -    if (layview_button(btn))
--        return;
+         return;
 -    /* SEQ and REC together: LAYERS. Whichever lands second makes the pair, and neither then does what
 -     * it does alone (a pair made after one of them has already done its hold does nothing). */
 -    if (btn == H1_BTN_SEQ || btn == H1_BTN_REC) {
@@ -934,7 +1137,7 @@ index 536afd5..dd73346 100644
 -            btn_fired[btn] = btn_fired[other] = 3;
 -            return;
 -        }
--    }
+     }
 -    switch (btn) {
 -    case H1_BTN_FX: open_page(PG_FX); break;
 -    case H1_BTN_SEL: open_page(PG_KEYS); break;
@@ -1344,9 +1547,15 @@ index 536afd5..dd73346 100644
      for (i = 1; i < PG_BUTTONS; i++)             /* the panel's two rows of six: a square where a button has a page */
          rsquare(165.0f + (f32)PAGE_AT[i][0] * 11.0f, 12.0f + (f32)PAGE_AT[i][1] * 11.0f, 8.0f, i == page ? 1.0f : 0.3f);
      for (i = 0; i < 4; i++) {
-@@ -1496,32 +1349,29 @@ void ui_frame(uint32_t now_ms)
+@@ -1495,33 +1348,35 @@ void ui_frame(uint32_t now_ms)
+     g_dim(1.0f);
      g_origin(0.0f, 0.0f);
      if (page == PG_HOME) {
++        /* DUB is a procedural scene, drawn at the native panel resolution. */
++        if(st.inst==INST_DUB) {
++            f32 dim=name_t<.55f?.32f:.32f+.68f*smooth01((name_t-.55f)/.4f);
++            art_dub_draw(&vis,!opt[OPT_ANIM],dim);
++        }
          /* the art sits back while the name is up, then comes forward */
 -        g_dim(name_t < 0.55f ? 0.3f : 0.3f + 0.7f * smooth01((name_t - 0.55f) / 0.4f));
 -        if (opt[OPT_ANIM])                       /* SETUP ANIM OFF: no picture, the name and the algorithm still */
@@ -1369,7 +1578,7 @@ index 536afd5..dd73346 100644
 -    if (layview_on())
 -        draw_layview();
      draw_volume(dt);
-+    if(page==PG_HOME) {
++    if(page==PG_HOME && st.inst!=INST_DUB) {
 +        int mask=0;for(i=0;i<4;i++)if(knob_touch[i]<1.4f)mask|=1<<i;
 +        art_composite(&vis,st.inst,!opt[OPT_ANIM],mask,name_t<.85f);
 +    }
@@ -1384,7 +1593,7 @@ index 536afd5..dd73346 100644
      vis.fresh = 1;
      vis.algo = vis.algo_prev = st.ip[st.inst].algo;
      vis.algo_t = 1.0f;
-@@ -1696,12 +1546,14 @@ uint32_t h1_button_leds(void)
+@@ -1696,12 +1551,14 @@ uint32_t h1_button_leds(void)
      static const int8_t PAGE_BTN[PG_BUTTONS] = {H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ};
      uint32_t m = 0;
      int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
@@ -1477,7 +1686,7 @@ index ccac8d5..693efeb 100755
      -DH1_RELEASE="\"${1:-dev}\"" \
      core/*.c port/rfm1/rfm1.c -o build/h1-core.wasm
 diff --git a/tools/pack_rfm1.py b/tools/pack_rfm1.py
-index 66b0964..6f5a3b4 100644
+index 66b0964..8ced0ff 100644
 --- a/tools/pack_rfm1.py
 +++ b/tools/pack_rfm1.py
 @@ -1,5 +1,5 @@

@@ -50,24 +50,25 @@ jobs:
           mkdir -p release
           for size in 120 80; do
             ANOMALY_ART_SIZE=$size python3 anomaly/prepare_device.py h1
-            if (cd h1 && ./build.sh --release 0.6.0-test) 2>&1 | tee "release/build-$size.log"; then
+            if (cd h1 && ./build.sh --release 0.6.1-test) 2>&1 | tee "release/build-$size.log"; then
               echo "ART_SIZE=$size" >> "$GITHUB_ENV"
               echo "$size" > release/art-resolution.txt
-              test -s h1/app/build/anomaly-0.6.0-test.fwsc
+              test -s h1/app/build/anomaly-0.6.1-test.fwsc
               break
             fi
             if ! grep -Ei 'exceeds the app slot|overflowed by|will not fit|flash.*(overflow|too (big|large))' "release/build-$size.log"; then
               exit 1
             fi
           done
-          test -s h1/app/build/anomaly-0.6.0-test.fwsc
-          cp h1/app/build/anomaly-0.6.0-test.fwsc release/
+          test -s h1/app/build/anomaly-0.6.1-test.fwsc
+          cp h1/app/build/anomaly-0.6.1-test.fwsc release/
           cp h1/app/build/anomaly.bin release/anomaly-app.bin
           cp h1/app/build/firmware.json release/
           cp h1/LICENSE release/H1-LICENSE.txt
           cp h1/docs/SAMPLES.md release/H1-SAMPLE-CREDITS.md
           cp anomaly/README.md release/README-simulator.md
-          cp h1/base/tools/fm1_install.py release/
+          cp h1/base/tools/fm1_install.py h1/base/tools/fm1ports.py release/
+          cp h1/base/LICENSE release/FM1-BASE-LICENSE.txt
           (cd release && sha256sum *.fwsc *.bin > SHA256SUMS)
       - name: Validate sound of all 117 patches
         run: |
@@ -78,7 +79,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.6.0-FM1-test
+          name: ANOMALY-0.6.1-FM1-test
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
