@@ -25,6 +25,7 @@ jobs:
           clang --version
           cd h1
           sh tools/build_rfm1.sh 0.6.1-gfx
+          mv dist/anomaly-0.6.0-vintage.rfm1 dist/anomaly-0.6.1-gfx.rfm1
       - name: Test every algorithm on WebAssembly
         run: node anomaly/test-wasm.js h1/dist/anomaly-0.6.1-gfx.rfm1
       - name: Test native synth
