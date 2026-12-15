@@ -1,0 +1,88 @@
+name: ANOMALY FM-1 hardware build
+on:
+  push:
+    branches: [h1-vintage]
+    paths:
+      - '.github/workflows/anomaly-device.yml'
+      - 'anomaly/prepare_device.py'
+      - 'anomaly/h1.patch'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hardware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get pinned H1 and platform
+        run: |
+          git clone --depth 1 --branch v0.4.0 https://github.com/jakehandy/h1.git h1
+          test "$(git -C h1 rev-parse HEAD)" = d239dbf2133ad75c9c4cc6168c5a1ed64f959977
+          git -C h1 submodule update --init --recursive
+          git -C h1 apply ../anomaly/h1.patch
+          rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
+          mkdir -p h1/anomaly
+          cat anomaly/artpack.part* > h1/anomaly/artpack.b64
+      - name: Install build dependencies
+        run: |
+          python3 -m pip install --break-system-packages Pillow
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libfribidi0
+      - name: JieLi Linux toolchain
+        run: |
+          mkdir -p ~/.jieli
+          curl -fL --retry 3 https://pkgman.jieliapp.com/s/linux-toolchain | tar -xJ -C ~/.jieli
+          TC="$(ls -d ~/.jieli/jieli-linux-toolchains-* | sort | tail -1)"
+          echo "JIELI_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
+      - name: JieLi AC79 SDK
+        run: |
+          for i in 1 2 3; do
+            git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK && break
+            rm -rf ~/fw-AC79_AIoT_SDK
+            sleep 10
+          done
+          test "$(git -C ~/fw-AC79_AIoT_SDK rev-parse HEAD)" = d179b4484759423312073f5fbb232501aa491047
+          echo "AC79_SDK=$HOME/fw-AC79_AIoT_SDK" >> "$GITHUB_ENV"
+      - name: Build and verify flash and RAM budgets
+        shell: bash
+        run: |
+          mkdir -p release
+          for size in 120 80; do
+            ANOMALY_ART_SIZE=$size python3 anomaly/prepare_device.py h1
+            if (cd h1 && ./build.sh --release 0.6.0-test) 2>&1 | tee "release/build-$size.log"; then
+              echo "ART_SIZE=$size" >> "$GITHUB_ENV"
+              echo "$size" > release/art-resolution.txt
+              test -s h1/app/build/anomaly-0.6.0-test.fwsc
+              break
+            fi
+            if ! grep -Ei 'exceeds the app slot|overflowed by|will not fit|flash.*(overflow|too (big|large))' "release/build-$size.log"; then
+              exit 1
+            fi
+          done
+          test -s h1/app/build/anomaly-0.6.0-test.fwsc
+          cp h1/app/build/anomaly-0.6.0-test.fwsc release/
+          cp h1/app/build/anomaly.bin release/anomaly-app.bin
+          cp h1/app/build/firmware.json release/
+          cp h1/LICENSE release/H1-LICENSE.txt
+          cp h1/docs/SAMPLES.md release/H1-SAMPLE-CREDITS.md
+          cp anomaly/README.md release/README-simulator.md
+          cp h1/base/tools/fm1_install.py release/
+          (cd release && sha256sum *.fwsc *.bin > SHA256SUMS)
+      - name: Validate sound of all 117 patches
+        run: |
+          cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/smoke.c -o /tmp/anomaly-smoke
+          for i in $(seq 0 14); do
+            n=8; if [ "$i" = 7 ]; then n=9; elif [ "$i" = 12 ]; then n=4; fi
+            for j in $(seq 0 $((n-1))); do /tmp/anomaly-smoke "$i" "$j"; done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANOMALY-0.6.0-FM1-test
+          path: release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ANOMALY-FM1-build-logs
+          path: release/*.log
