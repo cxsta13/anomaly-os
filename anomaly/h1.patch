@@ -1,9 +1,9 @@
 diff --git a/core/art.c b/core/art.c
 new file mode 100644
-index 0000000..32544ca
+index 0000000..7962f57
 --- /dev/null
 +++ b/core/art.c
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,284 @@
 +/* Indexed illustration assets, palette and cheap per-row modulation, no audio allocations. */
 +#include "art.h"
 +#include "dsp.h"
@@ -203,29 +203,116 @@ index 0000000..32544ca
 +    }
 +    g_mode(G_MAX);g_dim(1.0f);
 +}
++
++/* Hand-positioned moving details in the 240px instrument coordinate system.
++   Render under the labels; no additional frame buffers. */
++static void glint(f32 x,f32 y,f32 r,f32 a){
++    g_line(x-r,y,x+r,y,1.2f,a);
++    g_line(x,y-r*1.55f,x,y+r*1.55f,1.3f,a);
++    g_disc(x,y,r*.41f,a);
++}
++void art_detail(const Vis *v,int n){
++    f32 t=v->t,a=sat(v->level*3),p=.5f+.5f*tsin(t*.7f),x,y,u;
++    int i;
++    g_mode(G_MAX);
++    switch(n){
++    case 0: /* tape reels */
++        for(i=0;i<2;i++){
++            x=i?168:72; y=82;
++            for(int j=0;j<3;j++){
++                u=t*.28f+j/3.f;
++                g_arc(x,y,39,u,u+.09f,2,.57f+.4f*a);
++                g_disc(x+26*tsin(u+.25f),y+26*tsin(u),1.65f,.87f);
++            }
++        }break;
++    case 1: /* satellite follows the tilted ring */
++        for(i=0;i<6;i++){
++            u=t*.19f-.009f*i;x=111*tsin(u+.25f);y=29*tsin(u);
++            if(y>0||absf(x)>75)g_disc(120+.91f*x+.41f*y,116-.41f*x+.91f*y,4-.55f*i,.94f-.10f*i);
++        }break;
++    case 2:
++        for(i=0;i<3;i++){
++            f32 k=.055f+i/6.f,c=tsin(k+.25f),s=tsin(k);
++            u=t*(.33f+i*.09f)+i*.2f;x=108*tsin(u+.25f);y=37*tsin(u);
++            if(y>0||absf(x)>55)glint(120+x*c-y*s,118+y*c+x*s,3+2*a,.98f);
++        }break;
++    case 3: /* ember and curling smoke */
++        glint(65,145,2+2*p+2*a,.65f+.32f*p);
++        for(i=0;i<5;i++){u=fractf(t*.42f+i*.2f);g_arc(55+10*tsin(u),142-90*u,4+11*u,.12f+u,.48f+u,1.6f,.8f*(1-u));}break;
++    case 4:
++        for(i=0;i<5;i++){
++            f32 k=i*.2f+.04f*tsin(t*.7f+i*.34f);
++            x=120;y=96;
++            for(int j=1;j<=6;j++){
++                u=k+.028f*tsin((int)(t*9)*.31f+j*.37f+i*.21f);
++                f32 xx=120+j*11*tsin(u+.25f),yy=96+j*11*tsin(u);
++                g_line(x,y,xx,yy,1+a,.48f+.47f*a);x=xx;y=yy;
++            }
++        }break;
++    case 5:glint(126+7*tsin(.3f*t),110+4*p,3+a*3,.96f);
++        for(i=0;i<4;i++){u=fractf(t*.38f+i*.25f);g_arc(24+9*tsin(u),147-116*u,1+4*u,0,.98f,1,.7f*(1-u));}break;
++    case 6:
++        glint(146+4*tsin(t*.4f),49,3+3*a,.92f);
++        for(i=0;i<4;i++)g_arc(111,88+i*28,50,.28f,.36f,2,.39f+.5f*fractf(t*.9f-i*.25f));
++        break;
++    case 7: /* falling sparks */
++        for(i=0;i<13;i++){
++            u=fractf(t*(.7f+.04f*i)+i*.37f); x=92+(i-6)*u*12;y=145+u*u*85;
++            g_line(x,y,x+u*(i-6)*.6f,y+5*u+4*a,1.6f,.95f-u*.55f);
++        }break;
++    case 8:
++        u=t*.37f;g_line(204,91,204+13*tsin(.65f+.18f*a+.04f*tsin(u)),80,1.6f,.86f);
++        glint(103,91,2+2*p,.9f);glint(137,91,4-2*p,.94f);break;
++    case 9:
++        for(i=0;i<3;i++){u=fractf(t*.53f+i*.34f);g_disc(119+tsin(u)*2,199+35*u*u,4-2*u,.85f*(1-u));}
++        glint(169,105,2+3*p,.88f);break;
++    case 10:
++        for(i=0;i<2;i++){x=i?164:76;g_arc(x,86,12,.1f,.39f,1.4f,.28f+.65f*a);g_disc(x,89,1+2*a,.55f+.45f*p);}
++        glint(120,39,3+4*p,.9f);break;
++    case 11:
++        u=fractf(t*.42f);glint(70+92*u,51+10*tsin(u),6*(1-absf(u*2-1)),.97f);
++        glint(170,137+21*p,2+2*a,.82f);break;
++    case 13:
++        for(i=0;i<14;i++){
++            u=fractf(t*.8f+i*.39f);x=15+((i*71)%209);y=10+212*u;
++            if(absf(x-120)>55)g_line(x,y,x,y+3+13*a,1,.7f*(1-u));
++        }
++        glint(117,172+5*p,6+4*a,.93f);break;
++    case 14:
++        for(i=0;i<8;i++){
++            u=fractf(t*.47f+.125f*i);
++            if(u<.5f)g_disc(120+98*tsin(u+.25f),119+12*tsin(u),2+1.5f*a,.95f);
++        }
++        for(i=0;i<3;i++){u=fractf(t*.73f+i/3.f);g_arc(120,135+u*58,4+12*u,.06f,.43f,1.3f,.87f-.45f*u);}
++        break;
++    }
++}
++
 diff --git a/core/art.h b/core/art.h
 new file mode 100644
-index 0000000..0831247
+index 0000000..a0fc39e
 --- /dev/null
 +++ b/core/art.h
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,6 @@
 +#pragma once
 +#include "internal.h"
 +void art_palette(uint16_t *pal, int inst, f32 bright, f32 dim);
 +void art_composite(const Vis *vis,int inst,int animated,int hud_mask,int name_visible);
 +void art_dub_draw(const Vis *vis,int animated,f32 dim);
++void art_detail(const Vis *v,int n);
 diff --git a/core/fx.c b/core/fx.c
-index bccd826..741f08b 100644
+index bccd826..c3a49ae 100644
 --- a/core/fx.c
 +++ b/core/fx.c
-@@ -24,6 +24,57 @@ static f32 comb_f[2][NCOMB];
+@@ -24,6 +24,91 @@ static f32 comb_f[2][NCOMB];
  static f32 tone_s[2][2], tone_k = 1.0f;
  static int tone_mode;
  static f32 SRf = 44100.0f;
 +static int16_t motion_buf[2][2048] H1_POOL;
 +static uint32_t motion_w;
 +static f32 motion_ph, color_lp[2], phase_lp[2][4];
-+static f32 echo_wow;
++static f32 echo_wow, tape_low, rotor_hi=.8f, rotor_lo=.65f, drum_phase, split[2], crushed[2];
++static int crush_wait;
 +static int previous_inst=-1;
 +static f32 spill=0, previous_tgt, previous_fb, previous_wet, previous_room;
 +static void rack_pre(f32 *l,f32 *r,f32 bpm){
@@ -235,12 +322,31 @@ index bccd826..741f08b 100644
 +    f32 rate=0.07f*exp2fx(q[1][1]*0.075f),depth=q[1][2]*0.01f;
 +    if(q[1][3])rate=bpm/60.0f*exp2fx((f32)(q[1][1]/17)-3);
 +    if(!color&&!motion)return;
++    int bits=2+iclamp(q[0][1]*14/100,0,14), period=1+(100-iclamp(q[0][2],0,100))*63/100;
++    f32 scale=(f32)(1u<<(bits-1)), inv=1.0f/scale;
++    if(color!=6)crush_wait=0;
++    if(motion==6){
++        /* Horn and drum motors have separate inertia. Sync tracks beat fractions. */
++        int fast=q[1][1]>=50;
++        f32 horn=q[1][3]?bpm/60*(fast?3.f:.375f):(fast?6.7f:.8f);
++        f32 drum=q[1][3]?bpm/60*(fast?2.5f:.3125f):(fast?5.8f:.65f);
++        rotor_hi+=(horn-rotor_hi)*(CTRL/(SRf*(fast?.37f:.60f)));
++        rotor_lo+=(drum-rotor_lo)*(CTRL/(SRf*(fast?.95f:1.35f)));
++        rate=rotor_hi;
++    }
 +    for(j=0;j<CTRL;j++){
 +        f32 *ch[2]={&l[j],&r[j]};
++        if(motion==6)drum_phase=fractf(drum_phase+rotor_lo/SRf);
 +        if(motion)motion_ph=fractf(motion_ph+rate/SRf);
 +        for(c=0;c<2;c++){
 +            f32 x=*ch[c],y=x,a;
-+            if(color){
++            if(color==6){
++                if(crush_wait==0){
++                    int n=ifloor(clampf(x,-1.f,1.f)*scale+.5f);
++                    crushed[c]=iclamp(n,-(int)scale,(int)scale-1)*inv;
++                }
++                x+=cm*(crushed[c]-x);
++            }else if(color){
 +                a=x*(1+drive*9);
 +                switch(color){
 +                case 1:y=softclip(a);break;
@@ -253,7 +359,20 @@ index bccd826..741f08b 100644
 +            }
 +            if(motion){
 +                f32 wave=tsin(motion_ph+c*0.25f);
-+                if(motion==5||motion==6)x*=1-depth*(0.5f+0.5f*wave);
++                if(motion==6){
++                    /* Stereo cabinet: crossover near 800 Hz, moving horn path and slower drum. */
++                    f32 side=c?.5f:0.f;
++                    split[c]+=.108f*(x-split[c]);
++                    f32 hi=x-split[c], lo=split[c];
++                    motion_buf[c][motion_w&2047]=(int16_t)(clampf(hi,-.999f,.999f)*32767);
++                    f32 d=28+17*tsin(motion_ph+side+.25f);
++                    int di=(int)d;
++                    f32 a0=motion_buf[c][(motion_w-di)&2047],a1=motion_buf[c][(motion_w-di-1)&2047];
++                    f32 horn=(a0+(d-di)*(a1-a0))/32768.f;
++                    f32 cabinet=horn*(.79f+.34f*tsin(motion_ph+side))
++                               +lo*(.90f+.17f*tsin(drum_phase+side));
++                    x+=depth*(cabinet-x);
++                }else if(motion==5)x*=1-depth*(0.5f+0.5f*wave);
 +                else if(motion==2){
 +                    int k;f32 tmp=x,coef=0.12f+0.78f*(0.5f+0.5f*wave*depth);
 +                    for(k=0;k<4;k++){f32 u=tmp-coef*phase_lp[c][k];tmp=phase_lp[c][k]+coef*u;phase_lp[c][k]=u;}
@@ -269,6 +388,7 @@ index bccd826..741f08b 100644
 +            }
 +            *ch[c]=x;
 +        }
++        if(color==6 && --crush_wait<0)crush_wait=period-1;
 +        motion_w++;
 +    }
 +}
@@ -276,7 +396,7 @@ index bccd826..741f08b 100644
  
  void fx_init(f32 sr)
  {
-@@ -63,6 +114,8 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -63,6 +148,8 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
      f32 x, send, fb, tgt, wet, room, t;
      int n, c, i;
  
@@ -285,7 +405,7 @@ index bccd826..741f08b 100644
      /* TONE */
      t = (f32)ip->fx[3] * 0.01f;
      if (t < 0.47f) {
-@@ -93,12 +146,17 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -93,12 +180,17 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
              tone_s[c][0] = tone_s[c][1] = (c ? r[CTRL - 1] : l[CTRL - 1]);
  
      /* ECHO */
@@ -309,23 +429,33 @@ index bccd826..741f08b 100644
      if (tgt < 24.0f)
          tgt = 24.0f;
      for (n = 0; n < CTRL; n += 2) {
-@@ -107,9 +165,12 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -107,9 +199,22 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
          fb_s += (fb - fb_s) * 0.02f;
          echo_t += (tgt - echo_t) * 0.0012f;
          in = (l[n] + r[n] + l[n + 1] + r[n + 1]) * 0.25f * send_s;
 -        tl = echo_read(echo_t);
 -        tr = echo_read(echo_t * 2.0f);
 -        echo_lp += (tr * fb_s - echo_lp) * 0.42f;
-+        if(et==1||et==3||et==4){echo_wow=fractf(echo_wow+0.45f/SRf*2);t=echo_t*(1+0.0035f*tsin(echo_wow)+0.0012f*tsin(echo_wow*13.0f));}
++        if(et==1){
++            /* Fixed path perturbation (under 0.1 ms at 44.1 kHz), independent of delay time. */
++            echo_wow=fractf(echo_wow+.43f/SRf*2);
++            t=echo_t+1.65f*tsin(echo_wow)+.10f*tsin(echo_wow*13.f);
++        }
 +        else t=echo_t;
 +        tl = echo_read(minf(t,32600.0f));
-+        tr = echo_read(minf(t * 2.0f,32600.0f));
-+        if(et==4)tl=0.6f*tl+0.4f*echo_read(t*0.5f);
-+        echo_lp += (tr * fb_s - echo_lp) * (et==2?0.15f:et==1||et==3?0.24f:0.42f);
++        if(et==1){
++            /* One playback head. Progressive bass and treble loss in the record loop. */
++            tr=tl;
++            tape_low+=.018f*(tl-tape_low);
++            echo_lp+=.58f*((tl-tape_low)*fb_s-echo_lp);
++        }else{
++            tr=echo_read(minf(t*2.f,32600.f));
++            echo_lp+=(tr*fb_s-echo_lp)*.15f;
++        }
          w = softclip(in + echo_lp) * 32767.0f;
          echo_buf[echo_w & (ECHO_N - 1u)] = (int16_t)w;
          echo_w++;
-@@ -121,34 +182,41 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
+@@ -121,34 +226,41 @@ void fx_block(f32 *l, f32 *r, const InstParams *ip, f32 bpm)
          echo_or = tr;
      }
  
@@ -377,7 +507,7 @@ index bccd826..741f08b 100644
                  if (++k >= ap_n[c][i]) k = 0;
                  ap_i[c][i] = k;
 diff --git a/core/h1.c b/core/h1.c
-index 572802b..e934c05 100644
+index 572802b..339f305 100644
 --- a/core/h1.c
 +++ b/core/h1.c
 @@ -14,6 +14,17 @@ static void inst_default(int i)
@@ -416,6 +546,17 @@ index 572802b..e934c05 100644
          return -1;
      was = size == sizeof st ? H1_VERSION : size == H1_VERSION_8_SIZE ? 8u : size == H1_VERSION_6_SIZE ? 6u
          : size == H1_VERSION_5_SIZE ? 5u : size == H1_VERSION_4_SIZE ? 4u : 0u;
+@@ -183,6 +194,10 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
+         return -1;                               /* (refused: nothing has been touched) */
+     if (was == H1_VERSION) {
+         bytes(d, b, (uint32_t)sizeof st);
++        for(int slot=0;slot<NSLOT;slot++){
++            uint8_t *mode=&st.rack[slot][2][0];
++            if(*mode>4)*mode=(*mode&1)?1:2;
++        }
+         had = st.ninst < NINST ? st.ninst : NINST;
+     } else {
+         /* An older state, of fourteen instruments of eight algorithms: each of its tables goes to the start
 diff --git a/core/inst_anomaly.c b/core/inst_anomaly.c
 new file mode 100644
 index 0000000..bca8cb4
@@ -922,9 +1063,20 @@ index d092731..f03e035 100644
      }
  
 diff --git a/core/ui.c b/core/ui.c
-index 536afd5..e8ac1b3 100644
+index 536afd5..42e0953 100644
 --- a/core/ui.c
 +++ b/core/ui.c
+@@ -4,8 +4,8 @@
+  *
+  *   PRESETS    the instrument               ALGORITHM   its algorithm (8 each)
+  *   KNOB 1-4   home: the instrument's four live modulations. A page: its four columns.
+- *   SELECT     home: tempo (the step cursor while writing steps). A page: the next or previous page.
+- *   FX SEL ENV LFO GLO ARP SEQ   open that page; again, or HOME, goes back
++ *   SELECT     home: tempo (the step cursor while writing steps). FX: tempo. Other pages: previous or next.
++ *   FX cycles the four blocks. HOME exits. SEL ENV LFO GLO ARP open their pages.
+  *   SEQ held   swaps the sequencer between LOOP and STEP
+  *   GLO held   the metronome: while recording, always, or off
+  *              (a hold never does the tap as well: GLO, SEQ, HOME, SAVE, REC and EDIT tap on release)
 @@ -23,6 +23,7 @@
   *   OCT- OCT+  octave; both, back to the middle
   */
@@ -937,9 +1089,9 @@ index 536afd5..e8ac1b3 100644
  static const char *const O_MAXVOL[] = {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%"};
  static const char *const O_KEYVEL[] = {"127", "112", "96", "80", "64", "48", "32"};
  
-+static const char *const O_COLOR[]={"OFF","PREAMP","TUBE","FUZZ","FOLD","COMP"};
++static const char *const O_COLOR[]={"OFF","PREAMP","TUBE","FUZZ","FOLD","COMP","CRUSH"};
 +static const char *const O_MOTION[]={"OFF","CHORUS","PHASER","FLANGER","VIBRATO","TREMOLO","LESLIE"};
-+static const char *const O_ECHO[]={"OFF","TAPE FREE","TAPE SYNC","BBD FREE","BBD SYNC","DUB FREE","DUB SYNC","MULTI FREE","MULTI SYNC"};
++static const char *const O_ECHO[]={"OFF","TAPE FREE","TAPE SYNC","BBD FREE","BBD SYNC"};
 +static const char *const O_VERB[]={"OFF","SPRING","PLATE","HALL"};
 +
 +static const char *const O_SYNC[]={"FREE","SYNC"};
@@ -962,30 +1114,40 @@ index 536afd5..e8ac1b3 100644
      /* no buttons: SELECT turns on to them from SEQ (0.3.1). Every one is off, or as before, until set. */
      {"MIDI", {{"CHAN", PK_ENUM, 16, 0, 0, O_CHAN}, {"BEND", PK_ENUM, 2, 0, 0, O_BEND},
                {"WHEEL", PK_ENUM, 1, 0, 0, O_ONOFF}, {"PEDAL", PK_ENUM, 1, 0, 0, O_ONOFF}}},
-@@ -74,6 +79,13 @@ const PageDef pages[NPAGE] = {
+@@ -74,16 +79,28 @@ const PageDef pages[NPAGE] = {
      /* 0.4.0: FX for every instrument at once, a cap on the volume, the panel keys' velocity, a transpose */
      {"PLAY", {{"FX", PK_ENUM, 1, 0, 0, O_FXALL}, {"MAX VOL", PK_ENUM, 8, 0, 0, O_MAXVOL},
                {"KEY VEL", PK_ENUM, 6, 0, 0, O_KEYVEL}, {"TRANSP", PK_INT, 24, 0, -TRANS_MID, 0}}},
 +    {"ANOMALY MACRO", {{"K1",PK_PCT,100,0,-50,0},{"K2",PK_PCT,100,0,-50,0},{"K3",PK_PCT,100,0,-50,0},{"K4",PK_PCT,100,0,-50,0}}},
 +    {"SYNC", {{"RISE/RATE",PK_ENUM,1,0,0,O_SYNC},{"FALL",PK_ENUM,1,0,0,O_SYNC},{"SMALL",PK_PCT,100,0,0,0},{"LARGE",PK_PCT,100,0,0,0}}},
-+    {"COLOR", {{"TYPE",PK_ENUM,5,0,0,O_COLOR},{"DRIVE",PK_PCT,100,0,0,0},{"TONE",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++    {"COLOR", {{"TYPE",PK_ENUM,6,0,0,O_COLOR},{"DRIVE",PK_PCT,100,0,0,0},{"TONE",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
 +    {"MOTION", {{"TYPE",PK_ENUM,6,0,0,O_MOTION},{"RATE",PK_PCT,100,0,0,0},{"DEPTH",PK_PCT,100,0,0,0},{"SYNC",PK_ENUM,1,0,0,O_SYNC}}},
-+    {"ECHO", {{"MODE",PK_ENUM,8,0,0,O_ECHO},{"TIME",PK_PCT,100,0,0,0},{"FEEDBACK",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
++    {"ECHO", {{"MODE",PK_ENUM,4,0,0,O_ECHO},{"TIME",PK_PCT,100,0,0,0},{"FEEDBACK",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
 +    {"REVERB", {{"TYPE",PK_ENUM,3,0,0,O_VERB},{"DECAY",PK_PCT,100,0,0,0},{"DAMP",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
 +
  };
  static const ParamDef P_GRID = {"GRID", PK_ENUM, 2, 0, 0, O_GRID};
  
-@@ -82,8 +94,6 @@ static const uint8_t PAGE_AT[PG_BUTTONS][2] = {{0, 1}, {0, 0}, {1, 0}, {2, 0}, {
+-/* where each page's button sits on the panel: column 0..5, row 0..1 */
+-static const uint8_t PAGE_AT[PG_BUTTONS][2] = {{0, 1}, {0, 0}, {1, 0}, {2, 0}, {3, 0}, {5, 0}, {2, 1}, {3, 1}};
++/* Indicate position within the active navigation group. */
  
  const ParamDef *page_param(int pg, int i)
  {
 -    if (pg == PG_SEQ && i == 3 && st.seq[0] == SEQ_STEP)
 -        return &P_GRID;
++    static const ParamDef bit={"BIT",PK_PCT,100,0,0,0};
++    static const ParamDef rate={"RATE",PK_PCT,100,0,0,0};
++    static const ParamDef speed={"SPEED",PK_PCT,100,0,0,0};
++    if(pg==PG_COLOR && st.rack[st.inst][0][0]==6){
++        if(i==1)return &bit;
++        if(i==2)return &rate;
++    }
++    if(pg==PG_MOTION && i==1 && st.rack[st.inst][1][0]==6)return &speed;
      return &pages[pg].p[i];
  }
  
-@@ -97,7 +107,13 @@ uint8_t *page_value(int pg, int i)
+@@ -97,7 +114,13 @@ uint8_t *page_value(int pg, int i)
      case PG_FX: return &ip->fx[i];
      case PG_KEYS: return &st.keys[i];
      case PG_GLO: return &st.glo[i];
@@ -1000,7 +1162,7 @@ index 536afd5..e8ac1b3 100644
      case PG_MIDI: return &opt[i];
      case PG_SETUP: return &opt[4 + i];
      case PG_PLAY: return &opt[8 + i];
-@@ -223,10 +239,11 @@ static APART void value_text(int pg, int i, char *out)
+@@ -223,10 +246,18 @@ static APART void value_text(int pg, int i, char *out)
  {
      const ParamDef *p = page_param(pg, i);
      int v = *page_value(pg, i);
@@ -1008,6 +1170,13 @@ index 536afd5..e8ac1b3 100644
 -        SeqInfo si;                              /* a pattern holds 64 steps: long bars of small steps get fewer bars */
 -        eng_seq_info(&si);
 -        put_i(out, si.bars);
++    if(pg==PG_COLOR && st.rack[st.inst][0][0]==6){
++        if(i==1){put_i(out,2+v*14/100);return;}
++        if(i==2){put_s(put_i(out,44100/(1+(100-v)*63/100))," HZ");return;}
++    }
++    if(pg==PG_MOTION && i==1 && st.rack[st.inst][1][0]==6){
++        put_s(out,v>=50?"FAST":"SLOW");return;
++    }
 +    if(pg==PG_ECHO && i==1){
 +        static const char *divs[]={"1/32","1/16","1/8T","1/8","1/8D","1/4","1/4D","1/2"};
 +        int sync=st.rack[st.inst][2][0]>0 && !(st.rack[st.inst][2][0]&1);
@@ -1016,7 +1185,62 @@ index 536afd5..e8ac1b3 100644
          return;
      }
      if (p->kind == PK_ENUM) {
-@@ -268,6 +285,7 @@ static APART void set_instrument(int i)
+@@ -256,10 +287,53 @@ static int accel(int enc, int d)
+     return d * m;
+ }
+ 
++/* Panel and MIDI share the same one-shot strum. The first note is
++ * immediate, subsequent chord tones retain their natural input order.
++ * Scheduling stays on the input side of the audio event ring. */
++typedef struct { uint8_t pitch, velocity, midi; } Stroke;
++static Stroke strokes[16];
++static int nstroke, strum;
++static uint32_t strum_at;
++static void strum_clear(void) { nstroke=0; strum_at=now; }
++static void strum_cancel(int pitch, int midi)
++{
++    int j=0;
++    for(int i=0;i<nstroke;i++)
++        if(strokes[i].pitch!=pitch || strokes[i].midi!=midi)
++            strokes[j++]=strokes[i];
++    nstroke=j;
++}
++static void strum_step(void)
++{
++    if(!strum)return;
++    if(st.ip[st.inst].arp[0]){ strum_clear();strum=0;return; }
++    if(nstroke && (int32_t)(now-strum_at)>=0){
++        Stroke a=strokes[0];
++        for(int i=1;i<nstroke;i++) strokes[i-1]=strokes[i];
++        nstroke--;
++        eng_post_note(1,a.pitch,a.velocity,a.midi);
++        strum_at+=35u;
++        if((int32_t)(now-strum_at)>=0)strum_at=now+35u;
++    }
++}
++static void strum_on(int pitch,int velocity,int midi)
++{
++    if(!strum || st.ip[st.inst].arp[0]){
++        eng_post_note(1,pitch,velocity,midi);
++        return;
++    }
++    strum_cancel(pitch,midi);
++    if(!nstroke && (int32_t)(now-strum_at)>=0){
++        eng_post_note(1,pitch,velocity,midi);
++        strum_at=now+35u;
++    }else if(nstroke<16){
++        strokes[nstroke++]=(Stroke){(uint8_t)pitch,(uint8_t)velocity,(uint8_t)midi};
++    }
++}
+ static APART void set_instrument(int i)
+ {
+     int hint = seq.mode == SEQ_LOOP && (seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_IDLE);
+-    st.inst = (uint8_t)i;
++    strum_clear(); st.inst = (uint8_t)i;
+     eng_post(EV_INST, i);
+     name_t = 0.0f;
+     page = PG_HOME;
+@@ -268,6 +342,7 @@ static APART void set_instrument(int i)
      vis.algo = vis.algo_prev = st.ip[i].algo;
      vis.algo_t = 1.0f;
      toast_t = 9.0f;
@@ -1024,7 +1248,7 @@ index 536afd5..e8ac1b3 100644
      if (ring_kind == RING_INST)
          ring_t = 9.0f;                           /* (that was the last instrument's volume: the name first) */
      /* a loop is there: say how to play this instrument over it (under the name, where the toasts go) */
-@@ -531,8 +549,6 @@ SMALL void h1_key(int key, int down)
+@@ -531,8 +606,6 @@ SMALL void h1_key(int key, int down)
  {
      if (key < 0 || key >= H1_NKEYS)
          return;
@@ -1033,7 +1257,36 @@ index 536afd5..e8ac1b3 100644
      if (down) {
          int note = scale_snap(53 + key + 12 * st.octave) + opt[OPT_TRANS] - TRANS_MID;
          if (key_down[key])
-@@ -668,102 +684,59 @@ static APART void octave(int d)
+@@ -540,10 +613,10 @@ SMALL void h1_key(int key, int down)
+         note = iclamp(note, 0, 127);
+         key_down[key] = 1;
+         key_note[key] = (uint8_t)note;
+-        eng_post_note(1, note, KEYVEL[opt[OPT_KEYVEL]], 0);   /* (PLAY's KEY VEL: 127 unless set) */
++        strum_on(note, KEYVEL[opt[OPT_KEYVEL]], 0);   /* (PLAY's KEY VEL: 127 unless set) */
+     } else if (key_down[key]) {
+         key_down[key] = 0;
+-        eng_post(EV_NOTE_OFF, key_note[key]);
++        strum_cancel(key_note[key],0); eng_post(EV_NOTE_OFF, key_note[key]);
+     }
+ }
+ 
+@@ -568,11 +641,11 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
+         return;
+     }
+     if (type == 0x90u && d2)
+-        eng_post_note(1, d1 & 127, d2 & 127, 1);             /* with its velocity */
++        strum_on(d1 & 127, d2 & 127, 1);             /* with its velocity */
+     else if (type == 0x80u || type == 0x90u)
+-        eng_post_note(0, d1 & 127, 0, 1);
+-    else if (type == 0xB0u && d1 == 123)
+-        eng_post(EV_PANIC, 1);                               /* (1: it came in over MIDI, and is not sent back) */
++        { strum_cancel(d1 & 127,1); eng_post_note(0, d1 & 127, 0, 1); }
++    else if (type == 0xB0u && (d1 == 123 || d1 == 120))
++        { strum_clear(); eng_post(EV_PANIC, 1); }                               /* (1: it came in over MIDI, and is not sent back) */
+     else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {      /* CC 20-23: the four knobs */
+         KNOBS_NOW(st.inst)[d1 - 20] = (uint8_t)(((d2 & 127) * 100 + 63) / 127);
+         knob_touch[d1 - 20] = 0.0f;
+@@ -668,102 +741,60 @@ static APART void octave(int d)
      mark_dirty();
  }
  
@@ -1112,8 +1365,9 @@ index 536afd5..e8ac1b3 100644
 +        btn_held &= ~(1u<<btn);
 +        if(btn==H1_BTN_REC)macro_down=0;
 +        if(btn_fired[btn])return;
++        if(btn==H1_BTN_ARP){open_page(PG_ARP);return;}
 +        switch(btn){
-+        case H1_BTN_FX:if(page>=PG_COLOR && page<=PG_VERB)open_page(page);else open_page(PG_COLOR);break;
++        case H1_BTN_FX: open_page(page>=PG_COLOR && page<PG_VERB ? page+1 : PG_COLOR); break;
 +        case H1_BTN_SEQ:randomize(0);break;
 +        case H1_BTN_GLO:open_page(PG_GLO);break;
 +        case H1_BTN_HOME:if(page==PG_HOME)name_t=0;page=PG_HOME;break;
@@ -1177,7 +1431,7 @@ index 536afd5..e8ac1b3 100644
 +    case H1_BTN_SEL:open_page(PG_KEYS);break;
 +    case H1_BTN_ENV:open_page(PG_ENV);break;
 +    case H1_BTN_LFO:open_page(PG_LFO);break;
-+    case H1_BTN_ARP:open_page(PG_ARP);break;
++    case H1_BTN_ARP:break;
 +    case H1_BTN_REC:macro_down=1;toast("ANOMALY",0,0,0,-1);break;
 +    case H1_BTN_PLAY:st.keys[3]=st.keys[3]?0:1;if(!st.keys[3])eng_post(EV_UNLATCH,0);toast(st.keys[3]?"HOLD ON":"HOLD OFF",0,0,0,-1);mark_dirty();break;
 +    case H1_BTN_OCTDN:octave(-1);break;
@@ -1186,7 +1440,7 @@ index 536afd5..e8ac1b3 100644
      }
  }
  
-@@ -801,113 +774,17 @@ void h1_toast(const char *text)
+@@ -801,113 +832,22 @@ void h1_toast(const char *text)
      toast_pips = -1;
  }
  
@@ -1213,7 +1467,15 @@ index 536afd5..e8ac1b3 100644
 -        } else {
 -            eng_post(EV_CLEAR, 0);
 -            toast(st.seq[0] == SEQ_STEP ? "STEPS CLEARED" : "LOOP CLEARED", 0, 0, 0, -1);
--        }
++static APART void holds(void){
++    int b;
++    for(b=0;b<H1_NBTN;b++)if((btn_held&(1u<<b)) && !btn_fired[b]){
++        uint32_t t=now-btn_ms[b];
++        if(b==H1_BTN_ARP && t>=450u){
++            btn_fired[b]=1; strum_clear(); strum=!strum;
++            if(strum && st.ip[st.inst].arp[0]){st.ip[st.inst].arp[0]=0;mark_dirty();}
++            toast(strum?"STRUM ON":"STRUM OFF",0,0,0,-1);
+         }
 -    }
 -    if ((btn_held & (1u << H1_BTN_REC)) && btn_fired[H1_BTN_REC] == 2 && now - btn_ms[H1_BTN_REC] > 3000u) {
 -        btn_fired[H1_BTN_REC] = 1;               /* the lot only once REC is pressed again: no clearing it all by
@@ -1294,13 +1556,9 @@ index 536afd5..e8ac1b3 100644
 -            toast(usb_host ? "USB HOST" : "USB COMPUTER", 0, 0, 0, -1);
 -        } else
 -            toast("NO USB HOST", 0, 0, 0, -1);
-+static APART void holds(void){
-+    int b;
-+    for(b=0;b<H1_NBTN;b++)if((btn_held&(1u<<b)) && !btn_fired[b]){
-+        uint32_t t=now-btn_ms[b];
 +        if(b==H1_BTN_EDIT && t>350){btn_fired[b]=1;ring_show(RING_INST);}
 +        if(b==H1_BTN_SEQ && t>650){btn_fired[b]=1;randomize(1);}
-+        if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;eng_post(EV_PANIC,0);toast("HUSH",0,0,0,-1);}
++        if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;strum_clear();eng_post(EV_PANIC,0);toast("HUSH",0,0,0,-1);}
 +        if(b==H1_BTN_SAVE && t>900){btn_fired[b]=1;knobs_default(st.inst,st.ip[st.inst].algo);mark_dirty();toast("PATCH RESET",0,0,0,-1);}
 +        if(b==H1_BTN_GLO && t>450){btn_fired[b]=1;open_page(PG_SYNC);}
      }
@@ -1309,17 +1567,16 @@ index 536afd5..e8ac1b3 100644
  static void set_algo(int a)
  {
      InstParams *ip = &st.ip[st.inst];
-@@ -931,7 +808,8 @@ static void set_tempo(int bpm)
+@@ -931,7 +871,7 @@ static void set_tempo(int bpm)
  
  static void goto_page(int pg)
  {
 -    pg = ((pg - 1) % (NPAGE - 1) + (NPAGE - 1)) % (NPAGE - 1) + 1;
-+    if(page>=PG_COLOR && page<=PG_VERB) pg=PG_COLOR+((pg-PG_COLOR+4)%4);
-+    else pg=PG_KEYS+((pg-PG_KEYS+PG_SYNC-PG_KEYS+1)%(PG_SYNC-PG_KEYS+1));
++    pg=PG_KEYS+((pg-PG_KEYS+PG_SYNC-PG_KEYS+1)%(PG_SYNC-PG_KEYS+1));
      if (pg == page)
          return;
      page = PG_HOME;                              /* (so open_page does not read it as a toggle) */
-@@ -952,8 +830,10 @@ static APART void fx_all(void)
+@@ -952,8 +892,10 @@ static APART void fx_all(void)
  {
      int k, j;
      for (k = 0; k < NINST; k++)
@@ -1331,7 +1588,7 @@ index 536afd5..e8ac1b3 100644
  }
  
  static APART void set_param(int i, int v)
-@@ -964,16 +844,12 @@ static APART void set_param(int i, int v)
+@@ -964,16 +906,12 @@ static APART void set_param(int i, int v)
      active_col = i;
      if (v == *q)
          return;
@@ -1349,7 +1606,7 @@ index 536afd5..e8ac1b3 100644
          fx_all();                                /* instrument (or a layer of another) keeps the sound's FX */
      if (page == PG_MIDI || page == PG_SETUP || page == PG_PLAY) {
          opt_pack();
-@@ -989,17 +865,17 @@ static APART void set_param(int i, int v)
+@@ -989,17 +927,17 @@ static APART void set_param(int i, int v)
      mark_dirty();
  }
  
@@ -1370,7 +1627,26 @@ index 536afd5..e8ac1b3 100644
          set_algo(st.ip[st.inst].algo + d);
          break;
      case H1_ENC_SELECT:
-@@ -1043,11 +919,11 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+@@ -1010,7 +948,7 @@ SMALL void h1_encoder(int enc, int d)
+             set_inst_vol(INST_VOL(st.inst) + accel(enc, d));
+         } else if (step_cursor_live())
+             eng_post(EV_STEP_MOVE, iclamp(d, -100, 100) + 128);
+-        else if (page == PG_HOME)
++        else if (page == PG_HOME || page >= PG_COLOR)
+             set_tempo(st.glo[0] + accel(enc, d));
+         else
+             goto_page(page + (d > 0 ? 1 : -1));
+@@ -1021,6 +959,9 @@ SMALL void h1_encoder(int enc, int d)
+             set_knob(i, KNOBS_NOW(st.inst)[i] + accel(enc, d));
+         else {
+             const ParamDef *p = page_param(page, i);
++            if(page==PG_MOTION && i==1 && st.rack[st.inst][1][0]==6 && d){
++                set_param(i,d>0?100:0);return;
++            }
+             int step = p->kind == PK_ENUM || (p->kind == PK_INT && p->max - p->min < 16) ? d : accel(enc, d);
+             set_param(i, *page_value(page, i) + step);
+         }
+@@ -1043,11 +984,11 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
      d[0] = 0;
      tx = d;
      switch (enc) {
@@ -1386,12 +1662,17 @@ index 536afd5..e8ac1b3 100644
          break;
      case H1_ENC_SELECT:
          if ((btn_held & (1u << H1_BTN_EDIT)) && btn_fired[H1_BTN_EDIT]) {     /* (held, not on its way to a tap) */
-@@ -1060,14 +936,18 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+@@ -1056,18 +997,22 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+         } else if (step_cursor_live()) {
+             v = seq.cursor + 1; a = 1; b = seq.nsteps; nm = "STEP";
+             put_i(d, v);
+-        } else if (page == PG_HOME) {
++        } else if (page == PG_HOME || page >= PG_COLOR) {
              v = st.glo[0]; a = 40; b = 240; nm = "TEMPO";
              put_s(put_i(d, v), " BPM");
          } else {
 -            v = page; a = 1; b = NPAGE - 1; nm = "PAGE"; tx = pages[page].title;
-+            v = page; a = page>=PG_COLOR?PG_COLOR:PG_KEYS; b = page>=PG_COLOR?PG_VERB:PG_SYNC; nm = page>=PG_COLOR?"FX":"PAGE"; tx = pages[page].title;
++            v = page; a = PG_KEYS; b = PG_SYNC; nm = "PAGE"; tx = pages[page].title;
          }
          break;
      default: {
@@ -1407,7 +1688,7 @@ index 536afd5..e8ac1b3 100644
          } else {
              const ParamDef *p = page_param(page, i);
              v = *page_value(page, i); a = p->min; b = p->max; nm = p->name;
-@@ -1088,12 +968,12 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1088,12 +1033,12 @@ SMALL void h1_control_set(int enc, int v)
      if (enc < 0 || enc >= H1_NENC)
          return;
      switch (enc) {
@@ -1422,16 +1703,21 @@ index 536afd5..e8ac1b3 100644
      case H1_ENC_SELECT:
          if (btn_held & (1u << H1_BTN_EDIT)) {
              btn_fired[H1_BTN_EDIT] = 1;
-@@ -1109,7 +989,7 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1105,11 +1050,11 @@ SMALL void h1_control_set(int enc, int v)
+                 eng_post(EV_STEP_MOVE, dlt + 128);
+                 seq.cursor += dlt;               /* (until the engine says so itself) */
+             }
+-        } else if (page == PG_HOME) {
++        } else if (page == PG_HOME || page >= PG_COLOR) {
              if (iclamp(v, 40, 240) != st.glo[0])
                  set_tempo(v);
          } else
 -            goto_page(iclamp(v, 1, NPAGE - 1));
-+            goto_page(page>=PG_COLOR?iclamp(v,PG_COLOR,PG_VERB):iclamp(v,PG_KEYS,PG_SYNC));
++            goto_page(iclamp(v,PG_KEYS,PG_SYNC));
          break;
      default:
          if (page == PG_HOME) {
-@@ -1124,21 +1004,20 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1124,21 +1069,20 @@ SMALL void h1_control_set(int enc, int v)
  /* ---- palette ---------------------------------------------------------------------------- */
  static APART void build_palette(void)
  {
@@ -1467,7 +1753,7 @@ index 536afd5..e8ac1b3 100644
  }
  
  /* ---- drawing ---------------------------------------------------------------------------- */
-@@ -1171,7 +1050,7 @@ static void draw_name(void)
+@@ -1171,7 +1115,7 @@ static void draw_name(void)
      g_dim(1.0f);
  }
  
@@ -1476,7 +1762,7 @@ index 536afd5..e8ac1b3 100644
  {
      fit_text(120.0f, 92.0f, insts[st.inst]->name, 40.0f, 200.0f, 0.9f);
      fit_text(120.0f, 146.0f, insts[st.inst]->algo[st.ip[st.inst].algo], 14.0f, 200.0f, 0.5f);
-@@ -1182,17 +1061,18 @@ static void draw_hud(void)
+@@ -1182,17 +1126,18 @@ static void draw_hud(void)
      const InstDef *in = insts[st.inst];
      int i;
      for (i = 0; i < 4; i++) {
@@ -1497,7 +1783,7 @@ index 536afd5..e8ac1b3 100644
          g_dim(1.0f);
      }
  }
-@@ -1362,41 +1242,14 @@ static void draw_page(void)
+@@ -1362,43 +1307,24 @@ static void draw_page(void)
      char buf[28];
      int i, j;
      f32 intro = ease_out(page_t / 0.22f);
@@ -1530,24 +1816,43 @@ index 536afd5..e8ac1b3 100644
 -                g_disc(x + wd[i] - 11.0f, 47.0f, 1.2f, 0.35f * intro);
 -            }
 -            x += wd[i];
--        }
--        g_mode(G_PAINT);                         /* a margin each side, as the page's other text keeps */
--        g_rect(0.0f, 40.0f, 11.0f, 14.0f, 0.0f);
--        g_rect(229.0f, 40.0f, 11.0f, 14.0f, 0.0f);
--        g_mode(G_MAX);
--    }
 +    if(page>=PG_COLOR && page<=PG_VERB){
 +        g_text(12,8,"FX",13,2,1,0);
 +        const char *tabs[]={"COLOR","MOTION","ECHO","REVERB"};
 +        for(i=0;i<4;i++){f32 cx=30+i*60;fit_text(cx,33,tabs[i],10,55,i==page-PG_COLOR?1:.45f);if(i==page-PG_COLOR)g_line(cx-23,47,cx+23,47,2,1);}
-+    }else g_text(12.0f, 14.0f, pd->title, 22.0f, 3.0f, 1.0f, 0);
++    }else fit_text(81.0f,14.0f,pd->title,22.0f,142.0f,1.0f);
 +    if(page==PG_GLO)g_text(13,43,"HOLD GLO: SYNC",8,1,0.6f,0);
 +    if(page==PG_SEQ)g_text(13,43,"SEQ: RANDOM / HOLD: MUTATE",8,1,0.6f,0);
 +    if(page==PG_MACRO)g_text(13,43,"REC: MOMENTARY",8,1,0.6f,0);
-     for (i = 1; i < PG_BUTTONS; i++)             /* the panel's two rows of six: a square where a button has a page */
-         rsquare(165.0f + (f32)PAGE_AT[i][0] * 11.0f, 12.0f + (f32)PAGE_AT[i][1] * 11.0f, 8.0f, i == page ? 1.0f : 0.3f);
++    {
++        int fx = page >= PG_COLOR;
++        int first = fx ? PG_COLOR : PG_KEYS;
++        int last = fx ? PG_VERB : PG_SYNC;
++        for (i = first; i <= last; ++i) {
++            int k = i - first;
++            rsquare((fx ? 187.0f : 165.0f) + (k % 6) * 11.0f,
++                    12.0f + (k / 6) * 11.0f, 8.0f, i == page ? 1.0f : 0.22f);
+         }
+-        g_mode(G_PAINT);                         /* a margin each side, as the page's other text keeps */
+-        g_rect(0.0f, 40.0f, 11.0f, 14.0f, 0.0f);
+-        g_rect(229.0f, 40.0f, 11.0f, 14.0f, 0.0f);
+-        g_mode(G_MAX);
+     }
+-    for (i = 1; i < PG_BUTTONS; i++)             /* the panel's two rows of six: a square where a button has a page */
+-        rsquare(165.0f + (f32)PAGE_AT[i][0] * 11.0f, 12.0f + (f32)PAGE_AT[i][1] * 11.0f, 8.0f, i == page ? 1.0f : 0.3f);
      for (i = 0; i < 4; i++) {
-@@ -1495,33 +1348,35 @@ void ui_frame(uint32_t now_ms)
+         const ParamDef *p = page_param(page, i);
+         f32 cx = 30.0f + (f32)i * 60.0f;
+@@ -1448,7 +1374,7 @@ void ui_frame(uint32_t now_ms)
+     last_ms = now;
+     frame_n++;
+     tsec += dt;
+-    holds();
++    holds(); strum_step();
+ 
+     eng_snapshot(&vis);
+     eng_seq_info(&seq);
+@@ -1495,33 +1421,35 @@ void ui_frame(uint32_t now_ms)
      g_dim(1.0f);
      g_origin(0.0f, 0.0f);
      if (page == PG_HOME) {
@@ -1555,7 +1860,7 @@ index 536afd5..e8ac1b3 100644
 +        if(st.inst==INST_DUB) {
 +            f32 dim=name_t<.55f?.32f:.32f+.68f*smooth01((name_t-.55f)/.4f);
 +            art_dub_draw(&vis,!opt[OPT_ANIM],dim);
-+        }
++        } else if(!opt[OPT_ANIM] && name_t>.95f) art_detail(&vis,st.inst);
          /* the art sits back while the name is up, then comes forward */
 -        g_dim(name_t < 0.55f ? 0.3f : 0.3f + 0.7f * smooth01((name_t - 0.55f) / 0.4f));
 -        if (opt[OPT_ANIM])                       /* SETUP ANIM OFF: no picture, the name and the algorithm still */
@@ -1593,15 +1898,20 @@ index 536afd5..e8ac1b3 100644
      vis.fresh = 1;
      vis.algo = vis.algo_prev = st.ip[st.inst].algo;
      vis.algo_t = 1.0f;
-@@ -1696,12 +1551,14 @@ uint32_t h1_button_leds(void)
+@@ -1696,12 +1624,18 @@ uint32_t h1_button_leds(void)
      static const int8_t PAGE_BTN[PG_BUTTONS] = {H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ};
      uint32_t m = 0;
      int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
 -    if (page != PG_HOME && page < PG_BUTTONS)
 +    if (page >= PG_COLOR && page <= PG_VERB) m |= 1u << H1_BTN_FX;
++    else if (page == PG_SYNC) m |= 1u << H1_BTN_GLO;
++    else if (page == PG_MACRO) m |= (1u << H1_BTN_EDIT) | (1u << H1_BTN_REC);
++    else if (page == PG_SEQ) m |= (1u << H1_BTN_EDIT) | (1u << H1_BTN_SEQ);
++    else if (page == PG_MIDI || page == PG_SETUP || page == PG_PLAY) m |= 1u << H1_BTN_SEL;
 +    else if (page != PG_HOME && page < PG_BUTTONS)
          m |= 1u << PAGE_BTN[page];
-     if (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f))
+-    if (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f))
++    if (strum || (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f)))
          m |= 1u << H1_BTN_ARP;
      if (st.hud) m |= 1u << H1_BTN_EDIT;
 -    if (st.keys[3]) m |= 1u << H1_BTN_SEL;
