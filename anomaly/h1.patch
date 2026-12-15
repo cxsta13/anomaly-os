@@ -697,7 +697,7 @@ index 572802b..a682203 100644
      eng_init(0);
 diff --git a/core/inst_anomaly.c b/core/inst_anomaly.c
 new file mode 100644
-index 0000000..8c6df46
+index 0000000..cbb4f3a
 --- /dev/null
 +++ b/core/inst_anomaly.c
 @@ -0,0 +1,150 @@
@@ -763,7 +763,7 @@ index 0000000..8c6df46
 +            f32 f=base*exp2fx(.3f+4.7f*t);
 +            if(a!=1){ph[0]=fractf(ph[0]+f*h);
 +            ph[1]=fractf(ph[1]+f*(1.007f+.015f*air)*h);
-+            ph[2]=fractf(ph[2]+h*(1+18*t));}}
++            ph[2]=fractf(ph[2]+h*(1+18*t));}
 +            s[5]+=(.006f+.65f*t)*(z-s[5]);
 +            f32 lift=.45f*(tsin(ph[0])+tsin(ph[1]))+.16f*tsin(ph[2]);
 +            if(a==1){
@@ -851,6 +851,7 @@ index 0000000..8c6df46
 +const InstDef inst_dub={"DUB SIREN",{246,171,93},{"PITCH","RATE","DEPTH","TONE"},{"SINE I","SINE II","TEST TONE","SQUARE"},{{62,48,100,35},0,{0,0,100,12},{0,45,0,0},{22,3,9,45},{0,3,1,60},{0,0,0}},0.36f,noop,note,dub,0, 0};
 +const InstDef inst_surge={"SURGE",{244,91,78},{"RISE","FALL","IMPACT","TEXTURE"},{"LIFTOFF","VERTIGO","GRAVITY","AFTERSHOCK","STARDUST","VACUUM","SUB DROP","SUPERNOVA"},{{68,62,78,36},0,{0,0,100,10},{0,45,0,0},{10,3,15,50},{0,3,1,60},{0,0,0}},0.43f,noop,note,surge,0, 0};
 +const InstDef inst_anomaly={"ANOMALY",{123,224,185},{"SHAPE","MOTION","MUTATION","CHAOS"},{"DEATH RAY","TELEPORT","CONTACT","KAPOW","SHORTWAVE","MUTANT","TIME WARP","HYPNOSIS"},{{42,45,50,25},0,{0,38,84,35},{0,45,0,0},{20,3,16,45},{0,3,1,60},{0,0,0}},0.3f,noop,note,anomaly,0, 0};
+\ No newline at end of file
 diff --git a/core/inst_bard.c b/core/inst_bard.c
 index 9752048..007777b 100644
 --- a/core/inst_bard.c
@@ -1874,7 +1875,7 @@ index 536afd5..cc7c519 100644
 -        for (j = 0; j < 4; j++)
 +        for (j = 0; j < 4; j++) {
              st.ip[k].fx[j] = st.ip[st.inst].fx[j];
-+            for(int m=0;m<4;m++)st.rack[k][m][j]=st.rack[st.inst][m][j];
++            st.mix7[k]=st.mix7[st.inst];for(int m=0;m<4;m++)st.rack[k][m][j]=st.rack[st.inst][m][j];
 +        }
  }
  
