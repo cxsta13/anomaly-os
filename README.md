@@ -1,5 +1,6 @@
-# ANOMALY OS 0.13.0 • FM1 • versão de teste
+# ANOMALY OS 0.14.0 • FM1 • versão de teste
 
+Menus com faders analógicos, base marfim e destaque na cor de cada engine. Navegação preservada.
 15 personagens animados e 117 timbres. Base H1 0.4.0 de Jake Handy (MIT), d239dbf2133ad75c9c4cc6168c5a1ed64f959977.
 
 ## Chord Memory
@@ -16,9 +17,9 @@ Para ouvir as vozes em conjunto, use um timbre polifônico, sem glide mono e sem
 
 ## Arquivos
 
-- FM1 físico — anomaly-0.13.0-test.fwsc. Use o pacote destinado ao FM1.
-- RemoteFM1 — anomaly-0.13.0-gfx.rfm1. A persistência depende do suporte do host à flash.
-- PC/Mac — ANOMALY-0.13.0-gfx.html em Chrome ou Edge. Shift+C abre CHORD, Enter confirma, V alterna HOLD e as setas esquerda/direita mudam a oitava. A memória depende do armazenamento local do navegador.
+- FM1 físico — anomaly-0.14.0-test.fwsc. Use o pacote destinado ao FM1.
+- RemoteFM1 — anomaly-0.14.0-gfx.rfm1. A persistência depende do suporte do host à flash.
+- PC/Mac — ANOMALY-0.14.0-gfx.html em Chrome ou Edge. Shift+C abre CHORD, Enter confirma, V alterna HOLD e as setas esquerda/direita mudam a oitava. A memória depende do armazenamento local do navegador.
 
 ## Novidades da 0.10.0
 

@@ -5415,7 +5415,7 @@ index d092731..0807f77 100644
      {
          uint8_t *p = (uint8_t *)ir;
 diff --git a/core/ui.c b/core/ui.c
-index 536afd5..04bab65 100644
+index 536afd5..0f48ee2 100644
 --- a/core/ui.c
 +++ b/core/ui.c
 @@ -4,8 +4,8 @@
@@ -6346,7 +6346,7 @@ index 536afd5..04bab65 100644
                  set_knob(enc - H1_ENC_K1, v);
          } else
              set_param(enc - H1_ENC_K1, v);
-@@ -1124,21 +1284,20 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1124,21 +1284,28 @@ SMALL void h1_control_set(int enc, int v)
  /* ---- palette ---------------------------------------------------------------------------- */
  static APART void build_palette(void)
  {
@@ -6365,24 +6365,32 @@ index 536afd5..04bab65 100644
 -        pal[i] = (uint16_t)((r << 11) | (g << 5) | b);
 -    }
 -    force_full = 1;
-+    const uint8_t *ink=st.ink[st.inst];
++
 +    f32 bright=(f32)st.glo[3]*0.01f;
 +    int i,home=page==PG_HOME;
 +    int stage=home?(int)(10*(name_t<.55f?.3f:.3f+.7f*smooth01((name_t-.55f)/.4f))):0;
 +    static int last_home=-1,last_inst=-1,last_stage=-1,last_bright=-1;
 +    if(last_home==home && last_inst==st.inst && last_stage==stage && last_bright==st.glo[3] && pal_key[4]) return;
 +    last_home=home;last_inst=st.inst;last_stage=stage;last_bright=st.glo[3];pal_key[4]=1;
-+    if(home) art_palette(pal,st.inst,bright,(f32)stage*.1f);
-+    else for(i=0;i<256;i++){
-+        f32 x=(f32)i*(1.0f/255.0f),v=lerpf(x,sqrtfx(x),.3f)*bright;
-+        uint32_t r=(uint32_t)(ink[0]*v*(31.f/255.f)+.5f),g=(uint32_t)(ink[1]*v*(63.f/255.f)+.5f),b=(uint32_t)(ink[2]*v*(31.f/255.f)+.5f);
-+        pal[i]=(uint16_t)((r<<11)|(g<<5)|b);
-+    }
++    if(!home){
++      art_palette(pal,st.inst,bright,1);
++      int hue=pal[204];
++      for(i=0;i<256;i++){
++        float t=bright*(i%128)/127.f;
++        int r=31*t,g=(i>=128?21:58)*t,b=(i>=128?6:24)*t;
++        if(i>=128){
++          r=((hue>>11)*(i-128)+63)/127;
++          g=(((hue>>5)&63)*(i-128)+63)/127;
++          b=((hue&31)*(i-128)+63)/127;
++        }
++        pal[i]=(r<<11)|(g<<5)|b;
++      }
++    }else art_palette(pal,st.inst,bright,(f32)stage*.1f);
 +    force_full=1;
  }
  
  /* ---- drawing ---------------------------------------------------------------------------- */
-@@ -1171,7 +1330,7 @@ static void draw_name(void)
+@@ -1171,7 +1338,7 @@ static void draw_name(void)
      g_dim(1.0f);
  }
  
@@ -6391,7 +6399,7 @@ index 536afd5..04bab65 100644
  {
      fit_text(120.0f, 92.0f, insts[st.inst]->name, 40.0f, 200.0f, 0.9f);
      fit_text(120.0f, 146.0f, insts[st.inst]->algo[st.ip[st.inst].algo], 14.0f, 200.0f, 0.5f);
-@@ -1182,17 +1341,19 @@ static void draw_hud(void)
+@@ -1182,17 +1349,19 @@ static void draw_hud(void)
      const InstDef *in = insts[st.inst];
      int i;
      for (i = 0; i < 4; i++) {
@@ -6414,7 +6422,7 @@ index 536afd5..04bab65 100644
          g_dim(1.0f);
      }
  }
-@@ -1250,7 +1411,7 @@ static void draw_volume(f32 dt)
+@@ -1250,7 +1419,7 @@ static void draw_volume(f32 dt)
      const f32 cx = 120.0f, cy = 120.0f, t0 = 0.375f, sweep = 0.75f, nsz = 30.0f, nw = 3.9f;
      f32 a, r, x, te, lsz = 9.0f, lw;
      char num[8];
@@ -6423,7 +6431,7 @@ index 536afd5..04bab65 100644
          /* EDIT is held: the instrument's ring stays, and comes back once another volume's ring or a
           * new instrument's name has had its moment */
          if (ring_t >= RING_STAYS + 0.4f)
-@@ -1362,43 +1523,34 @@ static void draw_page(void)
+@@ -1362,48 +1531,39 @@ static void draw_page(void)
      char buf[28];
      int i, j;
      f32 intro = ease_out(page_t / 0.22f);
@@ -6464,7 +6472,7 @@ index 536afd5..04bab65 100644
 +    if(page>=PG_COLOR && page<=PG_VERB){
 +        g_text(12,8,"FX",13,2,1,0);
 +        const char *tabs[]={"COLOR","MOTION","ECHO","REVERB"};
-+        for(i=0;i<4;i++){f32 cx=30+i*60;fit_text(cx,33,tabs[i],10,55,i==page-PG_COLOR?1:.45f);if(i==page-PG_COLOR)g_line(cx-23,47,cx+23,47,2,1);}
++        for(i=0;i<4;i++){f32 cx=30+i*60;fit_text(cx,33,tabs[i],10,55,i==page-PG_COLOR?1:.68f);if(i==page-PG_COLOR)g_line(cx-23,47,cx+23,47,2,1);}
 +    }else fit_text(81.0f,14.0f,pd->title,22.0f,142.0f,1.0f);
 +    if(page>=PG_CH){
 +        char msg[40],*end=put_s(msg,banks[ch[1]]);end=put_s(end," ");end=put_s(end,ch_names[ch[2]]);
@@ -6494,8 +6502,43 @@ index 536afd5..04bab65 100644
      for (i = 0; i < 4; i++) {
          const ParamDef *p = page_param(page, i);
          f32 cx = 30.0f + (f32)i * 60.0f;
-@@ -1437,6 +1589,11 @@ static void draw_page(void)
+         f32 lift = (1.0f - ease_out((page_t - (f32)i * 0.035f) / 0.24f)) * 26.0f;
+-        f32 a = (i == active_col ? 1.0f : 0.62f) * intro;
++        f32 a = (i == active_col ? 1.0f : 0.82f) * intro;
+         f32 top = 62.0f + lift, bot = 150.0f + lift, h = bot - top;
+         int v = *page_value(page, i);
+         f32 tgt = p->max > p->min ? (f32)(v - p->min) / (f32)(p->max - p->min) : 0.0f;
+@@ -1420,14 +1580,17 @@ static void draw_page(void)
+             g_line(cx - 15.0f, sel, cx + 15.0f, sel, 5.0f, 1.0f);
+         } else {                                 /* a column that fills */
+             f32 y = bot - col_v[i] * h;
+-            g_line(cx, top, cx, bot, 2.0f, 0.3f);
+-            if (p->show_off < 0) {               /* bipolar: grows from the middle */
+-                f32 mid = (top + bot) * 0.5f;
+-                g_line(cx - 9.0f, mid, cx + 9.0f, mid, 2.0f, 0.5f);
+-                g_line(cx, mid, cx, y, 9.0f, 1.0f);
+-            } else
+-                g_line(cx, bot, cx, y, 9.0f, 1.0f);
+-            g_line(cx - 13.0f, y, cx + 13.0f, y, 3.0f, 1.0f);
++            g_line(cx,top,cx,bot,2,.48f);
++            for(j=0;j<=10;j++){
++              float yy=top+j*h/10;
++              int w=j%5?4:8;
++              g_line(cx-6-w,yy,cx-6,yy,1,.67f);
++              g_line(cx+6,yy,cx+6+w,yy,1,.67f);
++            }
++            if(p->show_off<0)g_line(cx-15,top+h*.5f,cx+15,top+h*.5f,2,.65f);
++            int pos=iclamp((int)y,6,233);
++            for(int r=-6;r<=6;r++)for(int x=-13;x<=13;x++)
++              if(x*x<145||r*r<25)g_fb[(pos+r)*240+(int)cx+x]=r==0?0:r*r==16?105:240;
+         }
+         value_text(page, i, buf);
+         fit_text(cx, 166.0f + lift, buf, 17.0f, 50.0f, 1.0f);
+@@ -1435,8 +1598,14 @@ static void draw_page(void)
+         g_line(cx - 3.0f, 222.0f, cx + 3.0f, 222.0f, 2.0f, i == active_col ? 1.0f : 0.35f);
+         g_dim(1.0f);
      }
++
  }
  
 +/* Keep tap timestamps and chord scheduling independent of the LCD refresh. */
@@ -6506,7 +6549,7 @@ index 536afd5..04bab65 100644
  void ui_frame(uint32_t now_ms)
  {
      f32 dt;
-@@ -1495,26 +1652,19 @@ void ui_frame(uint32_t now_ms)
+@@ -1495,33 +1664,41 @@ void ui_frame(uint32_t now_ms)
      g_dim(1.0f);
      g_origin(0.0f, 0.0f);
      if (page == PG_HOME) {
@@ -6535,9 +6578,21 @@ index 536afd5..04bab65 100644
 -    if (layview_on())
 -        draw_layview();
      draw_volume(dt);
++    if(page!=PG_HOME){
++        /* Two 128-level ramps. Apply after overlays so fades stay continuous. */
++        int fx=page>=PG_COLOR && page<=PG_VERB;
++        for(int y=0;y<240;y++)for(int c=0;c<4;c++){
++            uint8_t *row=g_fb+y*240+c*60;
++            int accent=y<26 ? c<3 : y<55 ? fx && c==page-PG_COLOR : c==active_col;
++            for(int x=0;x<60;x++){
++                int lit=accent || (y<26 && row[x]>100);
++                row[x]=(row[x]>>1)+(lit && row[x]?128:0);
++            }
++        }
++    }
      vis.fresh = 0;
      vis.enter += dt;
-@@ -1522,6 +1672,9 @@ void ui_frame(uint32_t now_ms)
+ }
  
  SMALL void ui_init(void)
  {
@@ -6547,7 +6602,7 @@ index 536afd5..04bab65 100644
      vis.fresh = 1;
      vis.algo = vis.algo_prev = st.ip[st.inst].algo;
      vis.algo_t = 1.0f;
-@@ -1675,8 +1828,12 @@ uint32_t h1_key_leds(void)
+@@ -1675,8 +1852,12 @@ uint32_t h1_key_leds(void)
      uint32_t m;
      /* The sequencer has the keys on the SEQ page and while steps are written; elsewhere they show what
       * sounds, as they do while playing alone (#49). SETUP's LEDS SEQ: the sequencer has them while it runs. */
@@ -6562,7 +6617,7 @@ index 536afd5..04bab65 100644
      if ((page == PG_SEQ || seq.write || opt[OPT_LEDS] == 1) && eng_seq_leds(&m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f))
          return m;
      if (opt[OPT_LEDS] == 2) {                    /* LEDS SCALE (0.4.0): the keys in the scale lit, a played one dark */
-@@ -1696,12 +1853,22 @@ uint32_t h1_button_leds(void)
+@@ -1696,12 +1877,22 @@ uint32_t h1_button_leds(void)
      static const int8_t PAGE_BTN[PG_BUTTONS] = {H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ};
      uint32_t m = 0;
      int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
