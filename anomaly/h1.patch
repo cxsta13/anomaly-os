@@ -806,7 +806,7 @@ index bccd826..e02b7d7 100644
                  if (++k >= ap_n[c][i]) k = 0;
                  ap_i[c][i] = k;
 diff --git a/core/h1.c b/core/h1.c
-index 572802b..8b386e6 100644
+index 572802b..81a76ed 100644
 --- a/core/h1.c
 +++ b/core/h1.c
 @@ -10,24 +10,62 @@ void knobs_default(int inst, int algo)
@@ -830,7 +830,7 @@ index 572802b..8b386e6 100644
 +        chaos_env[i][k]=defaults_c[k];
 +        for(int j=0;j<3;j++)filter_cfg[i][j][k]=defaults_f[j][k];
 +    }
-+    glide[i][0]=0; glide[i][1]=54; glide[i][2]=0; glide[i][3]=0;
++    glide[i][0]=0; glide[i][1]=28; glide[i][2]=0; glide[i][3]=0;
 +    random_opts[i][0]=100; random_opts[i][1]=0;
 +    st.perf[i][2]=20; st.perf[i][3]=100;
 +    for(int k=0;k<4;k++){st.rack[i][k][1]=45;st.rack[i][k][2]=50;st.rack[i][k][3]=k==1?1:50;}
@@ -1359,7 +1359,7 @@ index 7043562..59c967a 100644
 +    urchin_block, urchin_note, urchin_render, 0, 0,
  };
 diff --git a/core/internal.h b/core/internal.h
-index bf3d1cc..9b437d6 100644
+index bf3d1cc..a35bd01 100644
 --- a/core/internal.h
 +++ b/core/internal.h
 @@ -8,7 +8,10 @@
@@ -1433,13 +1433,19 @@ index bf3d1cc..9b437d6 100644
  #define PG_BUTTONS PG_MIDI       /* the pages from here on have no button: SELECT goes on to them from SEQ */
  
  /* The MIDI and SETUP pages' settings (0.3.1): each 0 as it was before them. Saved packed in H1State.rsv, so
-@@ -371,3 +385,12 @@ int scale_snap(int note);
+@@ -371,3 +385,18 @@ int scale_snap(int note);
  void ui_init(void);
  void ui_frame(uint32_t now_ms);
  int ui_page(void);
 +
 +/* Session only. Keep the legacy state ABI unchanged. */
 +extern uint8_t glide[NSLOT][4], random_opts[NSLOT][2];
++/* 101 distinct positions. Linear term keeps the shortest times usable.
++ * 0 -> 1 ms, 28 -> 100 ms, 100 -> 1000 ms. */
++static inline int glide_ms(int v)
++{
++    return 1 + (v * (10300 + 896 * v) + 5000) / 10000;
++}
 +
 +extern uint8_t filter_cfg[NSLOT][3][4], chaos_env[NSLOT][4];
 +extern volatile int test_hz;
@@ -5070,7 +5076,7 @@ index 0000000..3838985
 +    if(!s->wet){*s=(FilterState){0};s->owner=inst;}
 +}
 diff --git a/core/synth.c b/core/synth.c
-index d092731..0807f77 100644
+index d092731..b40a9bc 100644
 --- a/core/synth.c
 +++ b/core/synth.c
 @@ -14,9 +14,9 @@ Voice voices[NVOICE];
@@ -5171,7 +5177,7 @@ index d092731..0807f77 100644
 +    v->glide_pos = 1.0f;
 +    v->glide_step = 0.0f;
 +    if (glide_cfg[0] && ir[inst].has_pitch && (glide_cfg[0] == 1 || held) && from != v->target) {
-+        f32 ms = exp2fx(0.12287712f * glide_cfg[1]);
++        f32 ms = (f32)glide_ms(glide_cfg[1]);
 +        if (glide_cfg[3])
 +            ms *= absf(from - v->target) * (1.0f / 12.0f);
 +        v->pitch = v->glide_start = from;
@@ -5415,7 +5421,7 @@ index d092731..0807f77 100644
      {
          uint8_t *p = (uint8_t *)ir;
 diff --git a/core/ui.c b/core/ui.c
-index 536afd5..0f48ee2 100644
+index 536afd5..44b86c9 100644
 --- a/core/ui.c
 +++ b/core/ui.c
 @@ -4,8 +4,8 @@
@@ -5581,7 +5587,7 @@ index 536afd5..0f48ee2 100644
 -        put_i(out, si.bars);
 +    if(pg==PG_FILTER && i==0){put_s(put_i(out,(int)(cutoff_hz(v)+0.5f))," HZ");return;}
 +    if((pg==PG_FENV||pg==PG_CENV) && i!=2){put_s(put_i(out,env_ms(v))," MS");return;}
-+    if(pg==PG_GLIDE && i==1){put_s(put_i(out,v==100?5000:(int)(exp2fx(v*.12287712f)+.5f))," MS");return;}
++    if(pg==PG_GLIDE && i==1){put_s(put_i(out,glide_ms(v))," MS");return;}
 +    if(pg==PG_GLIDE && i==2 && (v==0||v==100)){put_s(out,v?"EXP":"LINEAR");return;}
 +    if((pg==PG_STRUM||pg==PG_CH2) && i==1){put_s(put_i(out,v)," MS");return;}
 +    if((pg==PG_LFO||pg==PG_LFO2)&&i==1&&(st.syncs[st.inst]&(pg==PG_LFO?1:2))){
@@ -5988,6 +5994,9 @@ index 536afd5..0f48ee2 100644
 -        lv_defer = lv_play && seq_running();     /* (running: it stops on the way up, if PLAY was only tapped) */
 -        if (!lv_defer)
 -            eng_post(EV_PLAY, 0);
+-        break;
+-    case H1_BTN_OCTDN:
+-        octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1);
 +    btn_held|=1u<<btn;btn_ms[btn]=now;btn_fired[btn]=0;
 +    if(btn==H1_BTN_EDIT){edit_at=master_raw;edit_combo=0;}
 +    if((btn==H1_BTN_ARP||btn==H1_BTN_EDIT)&&(btn_held&(1u<<H1_BTN_EDIT))&&(btn_held&(1u<<H1_BTN_ARP))){
@@ -6026,9 +6035,6 @@ index 536afd5..0f48ee2 100644
 +            toast((st.syncs[st.inst]&mask)?"SYNC":"FREE",0,0,0,-1);
 +        }else open_page(page==PG_LFO?PG_LFO2:page==PG_LFO2?PG_MATRIX:PG_LFO);
          break;
--    case H1_BTN_OCTDN:
--        octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1);
--        break;
 -    case H1_BTN_OCTUP:
 -        octave((btn_held & (1u << H1_BTN_OCTDN)) ? 0 : 1);
 -        break;
@@ -6244,7 +6250,7 @@ index 536afd5..0f48ee2 100644
          set_algo(st.ip[st.inst].algo + d);
          break;
      case H1_ENC_SELECT:
-@@ -1010,14 +1160,18 @@ SMALL void h1_encoder(int enc, int d)
+@@ -1010,18 +1160,24 @@ SMALL void h1_encoder(int enc, int d)
              set_inst_vol(INST_VOL(st.inst) + accel(enc, d));
          } else if (step_cursor_live())
              eng_post(EV_STEP_MOVE, iclamp(d, -100, 100) + 128);
@@ -6265,7 +6271,13 @@ index 536afd5..0f48ee2 100644
              set_knob(i, KNOBS_NOW(st.inst)[i] + accel(enc, d));
          else {
              const ParamDef *p = page_param(page, i);
-@@ -1043,31 +1197,36 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+             int step = p->kind == PK_ENUM || (p->kind == PK_INT && p->max - p->min < 16) ? d : accel(enc, d);
++            if (page == PG_GLIDE && i == 1)
++                step = iclamp(step, -2 * (d < 0 ? -d : d), 2 * (d < 0 ? -d : d));
+             set_param(i, *page_value(page, i) + step);
+         }
+         break;
+@@ -1043,31 +1199,36 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
      d[0] = 0;
      tx = d;
      switch (enc) {
@@ -6311,7 +6323,7 @@ index 536afd5..0f48ee2 100644
          } else {
              const ParamDef *p = page_param(page, i);
              v = *page_value(page, i); a = p->min; b = p->max; nm = p->name;
-@@ -1088,12 +1247,12 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1088,12 +1249,12 @@ SMALL void h1_control_set(int enc, int v)
      if (enc < 0 || enc >= H1_NENC)
          return;
      switch (enc) {
@@ -6326,7 +6338,7 @@ index 536afd5..0f48ee2 100644
      case H1_ENC_SELECT:
          if (btn_held & (1u << H1_BTN_EDIT)) {
              btn_fired[H1_BTN_EDIT] = 1;
-@@ -1105,15 +1264,16 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1105,15 +1266,16 @@ SMALL void h1_control_set(int enc, int v)
                  eng_post(EV_STEP_MOVE, dlt + 128);
                  seq.cursor += dlt;               /* (until the engine says so itself) */
              }
@@ -6346,7 +6358,7 @@ index 536afd5..0f48ee2 100644
                  set_knob(enc - H1_ENC_K1, v);
          } else
              set_param(enc - H1_ENC_K1, v);
-@@ -1124,21 +1284,28 @@ SMALL void h1_control_set(int enc, int v)
+@@ -1124,21 +1286,28 @@ SMALL void h1_control_set(int enc, int v)
  /* ---- palette ---------------------------------------------------------------------------- */
  static APART void build_palette(void)
  {
@@ -6390,7 +6402,7 @@ index 536afd5..0f48ee2 100644
  }
  
  /* ---- drawing ---------------------------------------------------------------------------- */
-@@ -1171,7 +1338,7 @@ static void draw_name(void)
+@@ -1171,7 +1340,7 @@ static void draw_name(void)
      g_dim(1.0f);
  }
  
@@ -6399,7 +6411,7 @@ index 536afd5..0f48ee2 100644
  {
      fit_text(120.0f, 92.0f, insts[st.inst]->name, 40.0f, 200.0f, 0.9f);
      fit_text(120.0f, 146.0f, insts[st.inst]->algo[st.ip[st.inst].algo], 14.0f, 200.0f, 0.5f);
-@@ -1182,17 +1349,19 @@ static void draw_hud(void)
+@@ -1182,17 +1351,19 @@ static void draw_hud(void)
      const InstDef *in = insts[st.inst];
      int i;
      for (i = 0; i < 4; i++) {
@@ -6422,7 +6434,7 @@ index 536afd5..0f48ee2 100644
          g_dim(1.0f);
      }
  }
-@@ -1250,7 +1419,7 @@ static void draw_volume(f32 dt)
+@@ -1250,7 +1421,7 @@ static void draw_volume(f32 dt)
      const f32 cx = 120.0f, cy = 120.0f, t0 = 0.375f, sweep = 0.75f, nsz = 30.0f, nw = 3.9f;
      f32 a, r, x, te, lsz = 9.0f, lw;
      char num[8];
@@ -6431,7 +6443,7 @@ index 536afd5..0f48ee2 100644
          /* EDIT is held: the instrument's ring stays, and comes back once another volume's ring or a
           * new instrument's name has had its moment */
          if (ring_t >= RING_STAYS + 0.4f)
-@@ -1362,48 +1531,39 @@ static void draw_page(void)
+@@ -1362,52 +1533,46 @@ static void draw_page(void)
      char buf[28];
      int i, j;
      f32 intro = ease_out(page_t / 0.22f);
@@ -6508,7 +6520,15 @@ index 536afd5..0f48ee2 100644
          f32 top = 62.0f + lift, bot = 150.0f + lift, h = bot - top;
          int v = *page_value(page, i);
          f32 tgt = p->max > p->min ? (f32)(v - p->min) / (f32)(p->max - p->min) : 0.0f;
-@@ -1420,14 +1580,17 @@ static void draw_page(void)
+-        spring(&col_v[i], &col_vv[i], tgt, 26.0f, vis.dt);
++        if (page == PG_GLIDE && i == 1) {
++            col_v[i] = tgt;
++            col_vv[i] = 0.0f;
++        } else spring(&col_v[i], &col_vv[i], tgt, 26.0f, vis.dt);
+         g_dim(a);
+         if (p->kind == PK_ENUM) {                /* one dash per option, the chosen one wide */
+             int n = p->max + 1;
+@@ -1420,14 +1585,17 @@ static void draw_page(void)
              g_line(cx - 15.0f, sel, cx + 15.0f, sel, 5.0f, 1.0f);
          } else {                                 /* a column that fills */
              f32 y = bot - col_v[i] * h;
@@ -6534,7 +6554,7 @@ index 536afd5..0f48ee2 100644
          }
          value_text(page, i, buf);
          fit_text(cx, 166.0f + lift, buf, 17.0f, 50.0f, 1.0f);
-@@ -1435,8 +1598,14 @@ static void draw_page(void)
+@@ -1435,8 +1603,14 @@ static void draw_page(void)
          g_line(cx - 3.0f, 222.0f, cx + 3.0f, 222.0f, 2.0f, i == active_col ? 1.0f : 0.35f);
          g_dim(1.0f);
      }
@@ -6549,7 +6569,7 @@ index 536afd5..0f48ee2 100644
  void ui_frame(uint32_t now_ms)
  {
      f32 dt;
-@@ -1495,33 +1664,41 @@ void ui_frame(uint32_t now_ms)
+@@ -1495,33 +1669,41 @@ void ui_frame(uint32_t now_ms)
      g_dim(1.0f);
      g_origin(0.0f, 0.0f);
      if (page == PG_HOME) {
@@ -6602,7 +6622,7 @@ index 536afd5..0f48ee2 100644
      vis.fresh = 1;
      vis.algo = vis.algo_prev = st.ip[st.inst].algo;
      vis.algo_t = 1.0f;
-@@ -1675,8 +1852,12 @@ uint32_t h1_key_leds(void)
+@@ -1675,8 +1857,12 @@ uint32_t h1_key_leds(void)
      uint32_t m;
      /* The sequencer has the keys on the SEQ page and while steps are written; elsewhere they show what
       * sounds, as they do while playing alone (#49). SETUP's LEDS SEQ: the sequencer has them while it runs. */
@@ -6617,7 +6637,7 @@ index 536afd5..0f48ee2 100644
      if ((page == PG_SEQ || seq.write || opt[OPT_LEDS] == 1) && eng_seq_leds(&m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f))
          return m;
      if (opt[OPT_LEDS] == 2) {                    /* LEDS SCALE (0.4.0): the keys in the scale lit, a played one dark */
-@@ -1696,12 +1877,22 @@ uint32_t h1_button_leds(void)
+@@ -1696,12 +1882,22 @@ uint32_t h1_button_leds(void)
      static const int8_t PAGE_BTN[PG_BUTTONS] = {H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ};
      uint32_t m = 0;
      int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
