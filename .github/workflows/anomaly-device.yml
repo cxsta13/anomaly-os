@@ -47,10 +47,10 @@ jobs:
         run: |
           mkdir -p release
           python3 anomaly/prepare_device.py h1
-          (cd h1 && ./build.sh --release 0.15.0-test) 2>&1 | tee release/build-native.log
+          (cd h1 && ./build.sh --release 0.16.0-test) 2>&1 | tee release/build-native.log
           echo "240x240 indexed 4bpp rANS" > release/art-resolution.txt
-          test -s h1/app/build/anomaly-0.15.0-test.fwsc
-          cp h1/app/build/anomaly-0.15.0-test.fwsc release/
+          test -s h1/app/build/anomaly-0.16.0-test.fwsc
+          cp h1/app/build/anomaly-0.16.0-test.fwsc release/
           cp h1/app/build/anomaly.bin release/anomaly-app.bin
           cp h1/app/build/firmware.json release/
           cp h1/LICENSE release/H1-LICENSE.txt
@@ -59,18 +59,20 @@ jobs:
           cp h1/base/tools/fm1_install.py h1/base/tools/fm1ports.py release/
           cp h1/base/LICENSE release/FM1-BASE-LICENSE.txt
           (cd release && sha256sum *.fwsc *.bin > SHA256SUMS)
-      - name: Validate sound of all 117 patches
+      - name: Validate sound of all 125 patches
         run: |
           cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/smoke.c -o /tmp/anomaly-smoke
           cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/test-chords.c -o /tmp/chords
           /tmp/chords
-          for i in $(seq 0 14); do
+          cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/test-mono.c -o /tmp/mono
+          /tmp/mono
+          for i in $(seq 0 15); do
             n=8; if [ "$i" = 7 ]; then n=9; elif [ "$i" = 12 ]; then n=4; fi
             for j in $(seq 0 $((n-1))); do /tmp/anomaly-smoke "$i" "$j"; done
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.15.0-FM1-test
+          name: ANOMALY-0.16.0-FM1-test
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

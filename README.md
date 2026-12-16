@@ -1,8 +1,16 @@
-# ANOMALY OS 0.15.0 • FM1 • versão de teste
+# ANOMALY OS 0.16.0 • FM1 • versão de teste
 
 GLIDE TIME de 1 a 1000 ms, padrão de 100 ms. Curva quadrática, aceleração máxima de 2x e fader imediato. RATE indica ms por oitava.
 Menus com faders analógicos, base marfim e destaque na cor de cada engine. Navegação preservada.
-15 personagens animados e 117 timbres. Base H1 0.4.0 de Jake Handy (MIT), d239dbf2133ad75c9c4cc6168c5a1ed64f959977.
+16 personagens animados e 125 timbres. Base H1 0.4.0 de Jake Handy (MIT), d239dbf2133ad75c9c4cc6168c5a1ed64f959977.
+
+## MAMMOTH
+
+Selecione a 16ª engine com ALGORITHM. PRESET percorre BUTTER, VOODOO, FATBACK, RUBBER, P-FUNK, MIDNIGHT, STANK e QUAKE.
+K1 CUTOFF, K2 EMPHASIS, K3 CONTOUR, K4 DRIVE. Síntese original monofônica com três osciladores e filtro ladder de quatro polos.
+
+Toques curtos em EDIT percorrem OSC 1, OSC 2, OSC 3, FILTER ENV, ANALOG e MONO. HOME volta. Os ajustes dessas páginas ficam por timbre durante a sessão. OSC 1 afina em passos de dois cents, OSC 2 e 3 em cents. ANALOG controla drift, ruído, acompanhamento do teclado e feedback.
+Em MONO, LAST dá prioridade à última nota, LOW à mais grave e HIGH à mais aguda. LEGATO mantém o envelope de volume nas notas sobrepostas. RETRIG reinicia o ataque do filtro nessas transições. VELOCITY controla a resposta à força das notas. Para slides use ENV duas vezes e selecione LEGATO em GLIDE. Chord Memory continua disponível, mas o MAMMOTH emite uma nota por vez.
 
 ## Chord Memory
 
@@ -18,9 +26,9 @@ Para ouvir as vozes em conjunto, use um timbre polifônico, sem glide mono e sem
 
 ## Arquivos
 
-- FM1 físico — anomaly-0.15.0-test.fwsc. Use o pacote destinado ao FM1.
-- RemoteFM1 — anomaly-0.15.0-gfx.rfm1. A persistência depende do suporte do host à flash.
-- PC/Mac — ANOMALY-0.15.0-gfx.html em Chrome ou Edge. Shift+C abre CHORD, Enter confirma, V alterna HOLD e as setas esquerda/direita mudam a oitava. A memória depende do armazenamento local do navegador.
+- FM1 físico — anomaly-0.16.0-test.fwsc. Use o pacote destinado ao FM1.
+- RemoteFM1 — anomaly-0.16.0-gfx.rfm1. A persistência depende do suporte do host à flash.
+- PC/Mac — ANOMALY-0.16.0-gfx.html em Chrome ou Edge. Shift+C abre CHORD, Enter confirma, V alterna HOLD e as setas esquerda/direita mudam a oitava. A memória depende do armazenamento local do navegador.
 
 ## Novidades da 0.10.0
 

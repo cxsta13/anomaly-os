@@ -2,7 +2,7 @@ import re,sys
 from pathlib import Path
 root=Path(sys.argv[1]).resolve()
 p=root/'app/fm1.toml'; s=p.read_text()
-repl={'name':'anomaly','id_prefix':'FM-1_482','usb_manufacturer':'ANOMALY','usb_product':'ANOMALY FM-1','title':'ANOMALY OS','tagline':'Vintage performance synth and sound effects','repo':'https://github.com/cxsta13/anomaly-os','author':'Cxsta (ANOMALY); Jake Handy (H1 core)','description':'Fifteen vintage synth and sound effect engines for live performance.','install':'https://github.com/cxsta13/anomaly-os/tree/h1-vintage','site':'https://github.com/cxsta13/anomaly-os','credits':'Based on H1 by Jake Handy (MIT), fm1-base by Charles Vestal and felucca-bsp.'}
+repl={'name':'anomaly','id_prefix':'FM-1_482','usb_manufacturer':'ANOMALY','usb_product':'ANOMALY FM-1','title':'ANOMALY OS','tagline':'Vintage performance synth and sound effects','repo':'https://github.com/cxsta13/anomaly-os','author':'Cxsta (ANOMALY); Jake Handy (H1 core)','description':'Sixteen vintage synth and sound effect engines for live performance.','install':'https://github.com/cxsta13/anomaly-os/tree/h1-vintage','site':'https://github.com/cxsta13/anomaly-os','credits':'Based on H1 by Jake Handy (MIT), fm1-base by Charles Vestal and felucca-bsp.'}
 for k,v in repl.items(): s=re.sub(r'^'+k+r'\s*=.*$', k+' = "'+v+'"',s,flags=re.M)
 # two-channel audio is enough for performance, removes 8-channel stem buffers/USB bandwidth.
 s=re.sub(r'^usb_audio_channels\s*=.*$', 'usb_audio_channels = 2',s,flags=re.M)

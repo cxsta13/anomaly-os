@@ -5,9 +5,9 @@ const fs=require('fs'),assert=require('assert');
  const panel=v.getUint32(e.rfm1_get(6)+e.rfm1_layout(30),true);
  assert(panel>0);e.rfm1_flash_stage(0,0);e.rfm1_init(0);
  const ctl=e.rfm1_alloc(76),buf=e.rfm1_alloc(512);let total=0;
- const names=["REEL","ORBIT","ATOM","PHANTOM","PLASMA","MUTANT","SPRING","MELTDOWN","PARADOX","VENOM","RELIC","CHROME","DUB SIREN","SURGE","ANOMALY"];
+ const names=["REEL","ORBIT","ATOM","PHANTOM","PLASMA","MUTANT","SPRING","MELTDOWN","PARADOX","VENOM","RELIC","CHROME","DUB SIREN","SURGE","ANOMALY","MAMMOTH"];
  function text(p){let end=p;while(m[end])end++;return Buffer.from(m.slice(p,end)).toString()}
- for(let i=0;i<15;i++){
+ for(let i=0;i<16;i++){
   e.rfm1_sim1_ctl_set(1,i);e.rfm1_sim1_ctl(1,ctl);assert.equal(text(ctl+44),names[i]);
   e.rfm1_sim1_ctl(2,ctl);let n=v.getInt32(ctl+8,true)+1;
   assert.equal(n,i===12?4:i===7?9:8);
