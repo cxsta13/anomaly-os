@@ -10,7 +10,7 @@ s=re.sub(r'^usb_audio_channels\s*=.*$', 'usb_audio_channels = 2',s,flags=re.M)
 if not re.search(r'^boot_pack\s*=',s,re.M):s+='\nboot_pack = true\n'
 p.write_text(s)
 p=root/'app/app.h'; p.write_text(p.read_text().replace('#define APP_NAME "h1"','#define APP_NAME "ANOMALY"'))
-# Original h1 state storage is still used; state magic already differentiates ANOMALY.
+# Session parameters stay in RAM.
 # Do not write stem buffers if the hardware has only the master stereo USB channels.
 p=root/'app/app.c'; s=p.read_text(); s=re.sub(r'^\s*h1_stems\(plat_usb_ch, PLAT_USB_CH_STRIDE\);[^\n]*','\n    h1_stems(0, 0); /* stereo USB mix only */',s,flags=re.M)
 p.write_text(s)
