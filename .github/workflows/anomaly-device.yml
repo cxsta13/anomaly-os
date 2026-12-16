@@ -47,10 +47,10 @@ jobs:
         run: |
           mkdir -p release
           python3 anomaly/prepare_device.py h1
-          (cd h1 && ./build.sh --release 0.9.0-test) 2>&1 | tee release/build-native.log
+          (cd h1 && ./build.sh --release 0.10.0-test) 2>&1 | tee release/build-native.log
           echo "240x240 procedural" > release/art-resolution.txt
-          test -s h1/app/build/anomaly-0.9.0-test.fwsc
-          cp h1/app/build/anomaly-0.9.0-test.fwsc release/
+          test -s h1/app/build/anomaly-0.10.0-test.fwsc
+          cp h1/app/build/anomaly-0.10.0-test.fwsc release/
           cp h1/app/build/anomaly.bin release/anomaly-app.bin
           cp h1/app/build/firmware.json release/
           cp h1/LICENSE release/H1-LICENSE.txt
@@ -68,7 +68,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.9.0-FM1-test
+          name: ANOMALY-0.10.0-FM1-test
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
