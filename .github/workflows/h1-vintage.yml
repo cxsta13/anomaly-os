@@ -1,4 +1,4 @@
-name: ANOMALY 0.8 Performance
+name: ANOMALY Performance (PC and RemoteFM1)
 on:
   push:
     branches: [h1-vintage]
