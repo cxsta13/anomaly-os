@@ -1,4 +1,4 @@
-# ANOMALY OS 0.21.0-test
+# ANOMALY OS 0.22.0-test
 
 Versão experimental para FM1. No computador, abra o HTML e clique em Ativar áudio. O .rfm1 é para RemoteFM1. Apenas o .fwsc gerado pela compilação física é instalável.
 ## Tape Echo e Reverb

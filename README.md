@@ -1,5 +1,8 @@
-# ANOMALY OS 0.21.0-test
+# ANOMALY OS 0.22.0-test
 
+[SMK-37 Pro · mapa, limites e segurança](SMK37.md)
+
+Na 0.22.0, mudanças grandes de tempo em SYNC misturam duas leituras por 32 ms. Em FREE o tempo continua deslizando. DAMP é suavizado e a troca de reverb reduz o retorno antes de mudar a rede.
 Versão experimental para FM1. No computador, abra o HTML e clique em Ativar áudio. O .rfm1 é para RemoteFM1. Apenas o .fwsc gerado pela compilação física é instalável.
 ## Tape Echo e Reverb
 

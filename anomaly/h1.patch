@@ -768,10 +768,10 @@ index 0000000..0d13750
 +void art_palette(uint16_t *pal, int inst, f32 bright, f32 dim);
 +void art_scene(const Vis *v,int inst,int animated,f32 dim);
 diff --git a/core/fx.c b/core/fx.c
-index bccd826..4a1de44 100644
+index bccd826..a8833ca 100644
 --- a/core/fx.c
 +++ b/core/fx.c
-@@ -1,161 +1,328 @@
+@@ -1,161 +1,352 @@
 -/* h1 - the shared effects: TONE (one knob, low-pass below the middle and high-pass above),
 - * ECHO (tempo-synced ping-pong, run at half rate so 1.5 s fits in 64 KB) and SPACE (a small
 - * comb/all-pass reverb). The four knobs of the FX page are all there is. */
@@ -809,8 +809,10 @@ index bccd826..4a1de44 100644
 +    f32 low[8], spring[4][8], last[2], dc, high;
 +    uint16_t pos[8], ap[2][2], head;
 +    int type, idle;
++    f32 damp_s, input_s;
 +} Tank;
 +static Tank tanks[2] H1_POOL;
++static f32 sync_old[2], sync_x[2], sync_next[2];
 +static f32 flutter[2], drift[2], tape_hi[2], tape_in[2];
  
 -static f32 tone_s[2][2], tone_k = 1.0f;
@@ -938,6 +940,7 @@ index bccd826..4a1de44 100644
 +    for(int a=0;a<2;a++){
 +        for(unsigned j=0;j<sizeof(Tank);j++)((uint8_t*)&tanks[a])[j]=0;
 +        for(unsigned j=0;j<ECHO_N;j++)echo_buf[a][j]=0;
++        sync_old[a]=sync_x[a]=sync_next[a]=0;
 +        previous_inst[a]=-1;
 +        spill[a]=echo_t[a]=echo_lp[a]=echo_ol[a]=echo_or[a]=0;
 +        tape_low[a]=tape_hi[a]=tape_in[a]=echo_wow[a]=drift[a]=flutter[a]=0;
@@ -1047,7 +1050,15 @@ index bccd826..4a1de44 100644
 +    if(spill[rack_id]>0.0001f){tgt=tgt*(1-spill[rack_id])+previous_tgt[rack_id]*spill[rack_id];fb=maxf(fb,minf(.87f,previous_fb[rack_id])*spill[rack_id]);spill[rack_id]*=0.9987f;}
 +    else {previous_tgt[rack_id]=tgt;previous_fb[rack_id]=fb;}
 +    int a=rack_id;
-+    if(!echo_t[a] || (send_s[a]<.00001f && fb_s[a]<.00001f))echo_t[a]=tgt;
++    if(!echo_t[a] || (send_s[a]<.00001f && fb_s[a]<.00001f)){
++        echo_t[a]=tgt;
++        sync_x[a]=0;
++    }
++    /* Large clock changes crossfade two reads of the same tape. Never
++       write two feedback paths. FREE retains continuous pitch sweeps. */
++    if(em==2 && sync_x[a]<=0 && absf(tgt-echo_t[a])>SRf*.004f){
++        sync_old[a]=echo_t[a]; sync_next[a]=tgt; sync_x[a]=1.f;
++    }
      for (n = 0; n < CTRL; n += 2) {
          f32 in, tl, tr, w;
 -        send_s += (send - send_s) * 0.02f;
@@ -1065,14 +1076,21 @@ index bccd826..4a1de44 100644
 +        send_s[rack_id] += (send - send_s[rack_id]) * 0.02f;
 +        fb_s[rack_id] += (fb - fb_s[rack_id]) * 0.02f;
 +        /* Continuous tape travel, never reverse the read head on a large time jump. */
-+        echo_t[a]+=clampf((tgt-echo_t[a])*.0012f,-.73f,.73f);
++        if(sync_x[a]>0)echo_t[a]=sync_next[a];
++        else echo_t[a]+=clampf((tgt-echo_t[a])*.0012f,-.73f,.73f);
 +        in = (l[n] + r[n] + l[n + 1] + r[n + 1]) * 0.25f * send_s[rack_id];
 +        /* Three asynchronous rates avoid the repeating vibrato of a single LFO. */
 +        drift[a]=fractf(drift[a]+.274f/SRf);
 +        echo_wow[a]=fractf(echo_wow[a]+.918f/SRf);
 +        flutter[a]=fractf(flutter[a]+11.26f/SRf);
 +        t=echo_t[a]+.71f*tsin(echo_wow[a])+.54f*tsin(drift[a])+.068f*tsin(flutter[a]);
-+        tr=tl=echo_read(t);
++        tl=echo_read(t);
++        if(sync_x[a]>0){
++            f32 blend=sync_x[a]*sync_x[a]*(3.f-2.f*sync_x[a]);
++            tl+=blend*(echo_read(sync_old[a]+(t-echo_t[a]))-tl);
++            sync_x[a]=maxf(0.f,sync_x[a]-2.f/(.032f*SRf));
++        }
++        tr=tl;
 +        /* Record EQ and a second rolloff in the return path. Limit the
 +           feedback loop independently of the dry output at dub settings. */
 +        tape_in[a]+=.79f*(in-tape_in[a]);
@@ -1132,7 +1150,9 @@ index bccd826..4a1de44 100644
 +    Tank *v=&tanks[a];
 +    int type=vt?vt:v->type;
 +    if(!type)return;
-+    v->type=type;
++    int changing=v->type && type!=v->type && wet_s[a]>.001f;
++    if(changing)type=v->type;
++    else v->type=type;
 +    x=vt?rack[3][3]*.01f:0.f;
 +    wet=x*(.46f+.46f*x);
 +    f32 decay=.01f*rack[3][1], damping=.01f*rack[3][2];
@@ -1142,6 +1162,8 @@ index bccd826..4a1de44 100644
 +        wet=maxf(wet,previous_wet[a]*spill[a]);
 +        room=maxf(room,previous_room[a]*spill[a]);
 +    }else {previous_wet[a]=wet;previous_room[a]=room;}
++    if(changing)wet=0;
++    if(!v->damp_s)v->damp_s=bandwidth;
 +    if(wet<.00001f && wet_s[a]<.00001f){
 +        if(v->idle>=(int)(2.f*SRf))return;
 +        v->idle+=CTRL;
@@ -1149,9 +1171,11 @@ index bccd826..4a1de44 100644
 +    }else v->idle=0;
 +    f32 gain=type==1?4.65f:type==2?3.28f:3.55f;
 +    for(n=0;n<CTRL;n+=2){
-+        wet_s[a]+=(wet-wet_s[a])*.004f;
++        wet_s[a]+=(wet-wet_s[a])*(changing?.024f:.006f);
++        v->damp_s+=(bandwidth-v->damp_s)*.006f;
++        v->input_s+=((x>0?1.f:0.f)-v->input_s)*.02f;
 +        room_s[a]+=(room-room_s[a])*.004f;
-+        f32 mono=x>0?(l[n]+l[n+1]+r[n]+r[n+1])*.25f:0.f;
++        f32 mono=(l[n]+l[n+1]+r[n]+r[n+1])*.25f*v->input_s;
 +        v->dc+=.025f*(mono-v->dc);
 +        v->high+=(type==1?.47f:.84f)*(mono-v->dc-v->high);
 +        unsigned h=v->head;
@@ -1169,7 +1193,7 @@ index bccd826..4a1de44 100644
 +        f32 *b=v->line;
 +        for(int i=0;i<8;i++){
 +            f32 tap=b[v->pos[i]];
-+            v->low[i]+=bandwidth*(tap-v->low[i]);
++            v->low[i]+=v->damp_s*(tap-v->low[i]);
 +            y[i]=v->low[i];
 +            sum+=y[i];
 +            b+=lengths[i];

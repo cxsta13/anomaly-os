@@ -1,0 +1,67 @@
+name: ANOMALY SMK-37 Pro
+on:
+  push:
+    branches: [h1-vintage]
+    paths:
+      - '.github/workflows/smk37.yml'
+      - 'smk37/**'
+      - 'anomaly/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hardware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get pinned H1 and platform
+        run: |
+          git clone --depth 1 --branch v0.4.0 https://github.com/jakehandy/h1.git h1
+          test "$(git -C h1 rev-parse HEAD)" = d239dbf2133ad75c9c4cc6168c5a1ed64f959977
+
+          git -C h1 apply ../anomaly/h1.patch
+          rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
+      - name: Install build dependencies
+        run: |
+          python3 -m pip install --break-system-packages Pillow
+
+      - name: JieLi Linux toolchain
+        run: |
+          mkdir -p ~/.jieli
+          curl -fL --retry 3 https://pkgman.jieliapp.com/s/linux-toolchain | tar -xJ -C ~/.jieli
+          TC="$(ls -d ~/.jieli/jieli-linux-toolchains-* | sort | tail -1)"
+          echo "JIELI_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
+      - name: JieLi AC79 SDK
+        run: |
+          for i in 1 2 3; do
+            git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK && break
+            rm -rf ~/fw-AC79_AIoT_SDK
+            sleep 10
+          done
+          test "$(git -C ~/fw-AC79_AIoT_SDK rev-parse HEAD)" = d179b4484759423312073f5fbb232501aa491047
+          echo "AC79_SDK=$HOME/fw-AC79_AIoT_SDK" >> "$GITHUB_ENV"
+
+      - name: Port and check panel
+        run: |
+          git clone --depth 1 -b smk37 https://github.com/genkigenki/Felucca.git board
+          cd board
+          test "$(git rev-parse HEAD)" = b67312cd25bd01b097ed69388b83e86bd8449365
+          python3 ../smk37/adapt.py ../h1
+          cc -O2 -std=c99 -Ifirmware/anomaly firmware/anomaly/*.c ../smk37/test.c -o /tmp/panel
+          /tmp/panel
+      - name: Build SMK-37 Pro
+        run: |
+          mkdir release
+          (cd board && BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh) 2>&1 | tee release/build.log
+          cp board/build/anomaly-smk37-pro-0.22.0-test.fwsc release/
+          cp board/LICENSE release/Felucca-LICENSE
+          cp h1/LICENSE release/H1-LICENSE
+          cp h1/docs/SAMPLES.md release/
+          cp SMK37.md release/
+          cd release
+          sha256sum *.fwsc > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANOMALY-0.22.0-SMK37-Pro-test
+          path: release/
