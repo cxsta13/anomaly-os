@@ -64,3 +64,6 @@ edit(p,'PRODUCT = fm1pkg_make.BOARDS[BOARD][2]', 'assert BOARD=="smk37" and mode
 # Distinguish the application from the upstream board firmware. Keep the updater identity.
 edit(src/'usb.c',"{16, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0}", "{24, 3, 'A',0,'N',0,'O',0,'M',0,'A',0,'L',0,'Y',0,' ',0,'S',0,'M',0,'K',0}")
 edit(u,'needs_save?" WAIT SILENCE"', 'needs_save?" SESSION"')
+# Match H1's AC79 hardware floating point ABI for the application only.
+edit(p,'flags.extend(["-Ifirmware/anomaly"', 'flags.extend(["-mcpu=r3","-mfprev1","-ffp-contract=off","-Ifirmware/anomaly"')
+edit(p,'("common/bin/objdump", "-d",', '("common/bin/objdump", "-d", "-mcpu=r3",')

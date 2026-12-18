@@ -51,6 +51,7 @@ jobs:
           cc -O2 -std=c99 -Ifirmware/anomaly firmware/anomaly/*.c ../smk37/test.c -o /tmp/panel
           /tmp/panel
       - name: Build SMK-37 Pro
+        shell: bash
         run: |
           mkdir release
           (cd board && BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh) 2>&1 | tee release/build.log
