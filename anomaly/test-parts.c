@@ -22,9 +22,9 @@ static void ppm(const char *name){
 }
 int main(int argc,char**argv){
  h1_init(44100);run(30);h1_control_set(H1_ENC_ALGO,3);run(30);
- h1_control_set(H1_ENC_ALGO,13);run(30);tap(H1_BTN_ENV);tap(H1_BTN_ENV);k(2,1);k(3,1);tap(H1_BTN_HOME);
+ h1_control_set(H1_ENC_ALGO,13);run(30);tap(H1_BTN_SEL);tap(H1_BTN_SEL);k(0,1);k(1,1);tap(H1_BTN_HOME);
  midi(60,1);midi(65,1);assert(count(13)==1&&note(13,60));midi(60,0);assert(note(13,65));midi(65,0);
- tap(H1_BTN_ENV);tap(H1_BTN_ENV);k(2,0);k(3,0);tap(H1_BTN_HOME);
+ tap(H1_BTN_SEL);tap(H1_BTN_SEL);k(0,0);k(1,0);tap(H1_BTN_HOME);
  h1_control_set(H1_ENC_ALGO,3);run(30);
  modes(PERF_LAYER);k(3,13);assert(perf_inst[0]==3 && perf_inst[1]==13);
  if(argc>1)ppm("PARTS.ppm");

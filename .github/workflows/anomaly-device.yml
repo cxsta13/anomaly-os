@@ -46,10 +46,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p release
-          (cd h1 && ./build.sh --release 0.19.0-test) 2>&1 | tee release/build-native.log
+          (cd h1 && ./build.sh --release 0.20.0-test) 2>&1 | tee release/build-native.log
           echo "240x240 indexed 4bpp rANS" > release/art-resolution.txt
-          test -s h1/app/build/anomaly-0.19.0-test.fwsc
-          cp h1/app/build/anomaly-0.19.0-test.fwsc release/
+          test -s h1/app/build/anomaly-0.20.0-test.fwsc
+          cp h1/app/build/anomaly-0.20.0-test.fwsc release/
           cp h1/app/build/anomaly.bin release/anomaly-app.bin
           cp h1/app/build/firmware.json release/
           cp h1/LICENSE release/H1-LICENSE.txt
@@ -65,7 +65,7 @@ jobs:
           /tmp/chords
           cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/test-mono.c -o /tmp/mono
           /tmp/mono
-          for t in test-parts test-pairs test-fx; do
+          for t in test-parts test-pairs test-fx test-system; do
             cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/$t.c -o /tmp/$t
             /tmp/$t
           done
@@ -75,7 +75,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.19.0-FM1-test
+          name: ANOMALY-0.20.0-FM1-test
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
