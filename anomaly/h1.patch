@@ -768,10 +768,10 @@ index 0000000..0d13750
 +void art_palette(uint16_t *pal, int inst, f32 bright, f32 dim);
 +void art_scene(const Vis *v,int inst,int animated,f32 dim);
 diff --git a/core/fx.c b/core/fx.c
-index bccd826..5e508c4 100644
+index bccd826..4a1de44 100644
 --- a/core/fx.c
 +++ b/core/fx.c
-@@ -1,161 +1,266 @@
+@@ -1,161 +1,328 @@
 -/* h1 - the shared effects: TONE (one knob, low-pass below the middle and high-pass above),
 - * ECHO (tempo-synced ping-pong, run at half rate so 1.5 s fits in 64 KB) and SPACE (a small
 - * comb/all-pass reverb). The four knobs of the FX page are all there is. */
@@ -791,24 +791,51 @@ index bccd826..5e508c4 100644
 +static f32 echo_t[2] = {4000.f,4000.f}, echo_lp[2], echo_ol[2], echo_or[2];
 +static f32 send_s[2], fb_s[2], wet_s[2], room_s[2];
  
- #define NCOMB 4
- #define NAP 2
- static const uint16_t COMB_LEN[NCOMB] = {1116, 1188, 1277, 1356};
- static const uint16_t AP_LEN[NAP] = {556, 441};
+-#define NCOMB 4
+-#define NAP 2
+-static const uint16_t COMB_LEN[NCOMB] = {1116, 1188, 1277, 1356};
+-static const uint16_t AP_LEN[NAP] = {556, 441};
 -#define STEREO_SPREAD 23
-+#define STEREO_SPREAD 11
- #define REV_TOTAL ((1116 + 1188 + 1277 + 1356) * 2 + NCOMB * STEREO_SPREAD + (556 + 441) * 2 + NAP * STEREO_SPREAD)
+-#define REV_TOTAL ((1116 + 1188 + 1277 + 1356) * 2 + NCOMB * STEREO_SPREAD + (556 + 441) * 2 + NAP * STEREO_SPREAD)
 -static f32 rev_buf[REV_TOTAL] H1_POOL;
 -static f32 *comb_b[2][NCOMB], *ap_b[2][NAP];
 -static uint16_t comb_n[2][NCOMB], ap_n[2][NAP], comb_i[2][NCOMB], ap_i[2][NAP];
 -static f32 comb_f[2][NCOMB];
-+static f32 rev_buf[REV_TOTAL+80] H1_POOL;
-+static f32 *comb_b[2][2][NCOMB], *ap_b[2][2][NAP];
-+static uint16_t comb_n[2][2][NCOMB], ap_n[2][2][NAP], comb_i[2][2][NCOMB], ap_i[2][2][NAP];
-+static f32 comb_f[2][2][NCOMB];
++/* Two isolated half-rate tanks. Non-harmonic lengths, in samples at 22.05 kHz. */
++static const uint16_t lengths[8]={443,503,547,601,659,733,809,887};
++#define TANK_SIZE (443+503+547+601+659+733+809+887)
++typedef struct {
++    f32 line[TANK_SIZE], diffuser[2][2][241], early[1024];
++    f32 low[8], spring[4][8], last[2], dc, high;
++    uint16_t pos[8], ap[2][2], head;
++    int type, idle;
++} Tank;
++static Tank tanks[2] H1_POOL;
++static f32 flutter[2], drift[2], tape_hi[2], tape_in[2];
  
 -static f32 tone_s[2][2], tone_k = 1.0f;
 -static int tone_mode;
++static inline f32 diffuse(Tank *v,int c,int j,int len,f32 x,f32 g)
++{
++    int i=v->ap[c][j];
++    f32 y=v->diffuser[c][j][i]-g*x;
++    v->diffuser[c][j][i]=x+g*y;
++    v->ap[c][j]=i+1==len?0:i+1;
++    return y;
++}
++
++/* Cascaded allpasses give the spring a frequency-dependent transit time. */
++static inline f32 disperse(Tank *v,int c,f32 x)
++{
++    for(int j=0;j<8;j++){
++        f32 a=.36f+.063f*j+.021f*c;
++        f32 y=v->spring[c][j]-a*x;
++        v->spring[c][j]=x+a*y;
++        x=y;
++    }
++    return x;
++}
++
 +static f32 tone_s[2][2][2], tone_k[2] = {1.f,1.f};
 +static int tone_mode[2];
  static f32 SRf = 44100.0f;
@@ -817,10 +844,24 @@ index bccd826..5e508c4 100644
 +static f32 motion_ph[2], color_lp[2][2], chorus_lp[2][2], flange_lp[2][2];
 +static f32 echo_wow[2], tape_low[2], chorus_span[2], flange_span[2];
 +static int motion_last[2], motion_filled[2];
-+
+ 
+-void fx_init(f32 sr)
 +/* Both heads share the original delay line. Ignore stale taps after a mode change. */
 +static inline f32 motion_read(int c, f32 d)
-+{
+ {
+-    f32 *p = rev_buf;
+-    int c, i;
+-    SRf = sr;
+-    for (c = 0; c < 2; c++) {
+-        for (i = 0; i < NCOMB; i++) {
+-            comb_b[c][i] = p;
+-            comb_n[c][i] = (uint16_t)(COMB_LEN[i] + c * STEREO_SPREAD);
+-            p += comb_n[c][i];
+-        }
+-        for (i = 0; i < NAP; i++) {
+-            ap_b[c][i] = p;
+-            ap_n[c][i] = (uint16_t)(AP_LEN[i] + c * STEREO_SPREAD);
+-            p += ap_n[c][i];
 +    int i=(int)d;
 +    if(i>=motion_filled[rack_id])return 0.f;
 +    f32 a=motion_buf[rack_id][c][(motion_w[rack_id]-i)&1023], b=motion_buf[rack_id][c][(motion_w[rack_id]-i-1)&1023];
@@ -884,39 +925,25 @@ index bccd826..5e508c4 100644
 +                }else if(motion==4)x*=1-depth*(.5f+.5f*wave);
 +            }
 +            *ch[c]=x;
-+        }
+         }
 +        if(motion_filled[rack_id]<1024)motion_filled[rack_id]++;
 +        motion_w[rack_id]++;
-+    }
-+}
-+
- 
- void fx_init(f32 sr)
- {
-     f32 *p = rev_buf;
-     int c, i;
-     SRf = sr;
-+    for(rack_id=0;rack_id<2;rack_id++){
-     for (c = 0; c < 2; c++) {
-         for (i = 0; i < NCOMB; i++) {
--            comb_b[c][i] = p;
--            comb_n[c][i] = (uint16_t)(COMB_LEN[i] + c * STEREO_SPREAD);
--            p += comb_n[c][i];
-+            comb_b[rack_id][c][i] = p;
-+            comb_n[rack_id][c][i] = (uint16_t)(COMB_LEN[i]/2 + c * STEREO_SPREAD);
-+            p += comb_n[rack_id][c][i];
-         }
-         for (i = 0; i < NAP; i++) {
--            ap_b[c][i] = p;
--            ap_n[c][i] = (uint16_t)(AP_LEN[i] + c * STEREO_SPREAD);
--            p += ap_n[c][i];
-+            ap_b[rack_id][c][i] = p;
-+            ap_n[rack_id][c][i] = (uint16_t)(AP_LEN[i]/2 + c * STEREO_SPREAD);
-+            p += ap_n[rack_id][c][i];
-         }
      }
  }
  
++
++void fx_init(f32 sr)
++{
++    SRf=sr;
++    for(int a=0;a<2;a++){
++        for(unsigned j=0;j<sizeof(Tank);j++)((uint8_t*)&tanks[a])[j]=0;
++        for(unsigned j=0;j<ECHO_N;j++)echo_buf[a][j]=0;
++        previous_inst[a]=-1;
++        spill[a]=echo_t[a]=echo_lp[a]=echo_ol[a]=echo_or[a]=0;
++        tape_low[a]=tape_hi[a]=tape_in[a]=echo_wow[a]=drift[a]=flutter[a]=0;
++        send_s[a]=fb_s[a]=wet_s[a]=room_s[a]=0;
++        echo_w[a]=0;
++    }
 +}
  /* The read position is worked out in whole samples first and only the fraction is a float:
 - * echo_w counts up for as long as the unit is on, and (f32)echo_w - delay lost the fraction
@@ -941,7 +968,8 @@ index bccd826..5e508c4 100644
 +    rack_id=role;
      static const f32 DIV[8] = {0.125f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};   /* in beats */
      f32 x, send, fb, tgt, wet, room, t;
-     int n, c, i;
+-    int n, c, i;
++    int n, c;
  
 +    uint8_t rack[4][4];
 +    for(int j=0;j<16;j++)rack[j/4][j%4]=st.rack[inst][j/4][j%4];
@@ -1003,19 +1031,23 @@ index bccd826..5e508c4 100644
 -    tgt = DIV[ip->fx[1] & 7] * 60.0f / bpm * SRf * 0.5f;
 -    while (tgt > 15800.0f)
 -        tgt *= 0.5f;
+-    if (tgt < 24.0f)
+-        tgt = 24.0f;
 +    int em = rack[2][0] <= 2 ? rack[2][0] : 0, vt = rack[3][0];
 +    f32 k=rack[2][1]*0.01f;
 +    x=em ? rack[2][3]*.01f:0;
 +    send=x*.85f;
-+    fb=em ? .90f*rack[2][2]*.01f:0;
-+    tgt=em == 2 ? DIV[iclamp(rack[2][1]*8/101,0,7)]*60.0f/bpm*SRf*.5f:(.035f+.68f*k*k)*SRf*.5f;
++    /* Unity near 92%. Keep the normal preset range close to the original. */
++    f32 regen=rack[2][2]*.01f;
++    fb=em && x>0 ? .95f*regen+.90f*maxf(0.f,regen-.76f):0;
++    tgt=em == 2 ? DIV[iclamp(rack[2][1]*8/101,0,7)]*60.0f/maxf(1.f,bpm)*SRf*.5f:(.035f+.68f*k*k)*SRf*.5f;
++    tgt=clampf(tgt,24.f,16200.f);
 +    if(previous_inst[rack_id]!=inst && previous_inst[rack_id]>=0 && (absf(echo_lp[rack_id])>0.00001f||wet_s[rack_id]>0.0005f))spill[rack_id]=1.0f;
 +    previous_inst[rack_id]=inst;
-+    if(spill[rack_id]>0.0001f){tgt=tgt*(1-spill[rack_id])+previous_tgt[rack_id]*spill[rack_id];fb=maxf(fb,previous_fb[rack_id]*spill[rack_id]);spill[rack_id]*=0.9995f;}
++    if(spill[rack_id]>0.0001f){tgt=tgt*(1-spill[rack_id])+previous_tgt[rack_id]*spill[rack_id];fb=maxf(fb,minf(.87f,previous_fb[rack_id])*spill[rack_id]);spill[rack_id]*=0.9987f;}
 +    else {previous_tgt[rack_id]=tgt;previous_fb[rack_id]=fb;}
-+    tgt=minf(tgt,16200.f);
-     if (tgt < 24.0f)
-         tgt = 24.0f;
++    int a=rack_id;
++    if(!echo_t[a] || (send_s[a]<.00001f && fb_s[a]<.00001f))echo_t[a]=tgt;
      for (n = 0; n < CTRL; n += 2) {
          f32 in, tl, tr, w;
 -        send_s += (send - send_s) * 0.02f;
@@ -1032,17 +1064,26 @@ index bccd826..5e508c4 100644
 -        r[n] += (echo_or + tr) * 0.5f;
 +        send_s[rack_id] += (send - send_s[rack_id]) * 0.02f;
 +        fb_s[rack_id] += (fb - fb_s[rack_id]) * 0.02f;
-+        echo_t[rack_id] += (tgt - echo_t[rack_id]) * .00042f;
++        /* Continuous tape travel, never reverse the read head on a large time jump. */
++        echo_t[a]+=clampf((tgt-echo_t[a])*.0012f,-.73f,.73f);
 +        in = (l[n] + r[n] + l[n + 1] + r[n + 1]) * 0.25f * send_s[rack_id];
-+        /* Fixed tape flutter independent of delay time. */
-+        echo_wow[rack_id]=fractf(echo_wow[rack_id]+.43f/SRf*2);
-+        t=echo_t[rack_id]+1.05f*tsin(echo_wow[rack_id])+.10f*tsin(echo_wow[rack_id]*13.f);
-+        tl = echo_read(minf(t,16300.f));
-+        /* One playback head. Progressive bass and treble loss in the record loop. */
-+        tr=tl;
-+        tape_low[rack_id]+=.018f*(tl-tape_low[rack_id]);
-+        echo_lp[rack_id]+=.58f*((tl-tape_low[rack_id])*fb_s[rack_id]-echo_lp[rack_id]);
-+        w = softclip(in + echo_lp[rack_id]) * 32767.0f;
++        /* Three asynchronous rates avoid the repeating vibrato of a single LFO. */
++        drift[a]=fractf(drift[a]+.274f/SRf);
++        echo_wow[a]=fractf(echo_wow[a]+.918f/SRf);
++        flutter[a]=fractf(flutter[a]+11.26f/SRf);
++        t=echo_t[a]+.71f*tsin(echo_wow[a])+.54f*tsin(drift[a])+.068f*tsin(flutter[a]);
++        tr=tl=echo_read(t);
++        /* Record EQ and a second rolloff in the return path. Limit the
++           feedback loop independently of the dry output at dub settings. */
++        tape_in[a]+=.79f*(in-tape_in[a]);
++        tape_low[a]+=.017f*(tl-tape_low[a]);
++        tape_hi[a]+=.68f*(tl-tape_low[a]-tape_hi[a]);
++        echo_lp[a]+=.76f*(tape_hi[a]-echo_lp[a]);
++        f32 loop=fb_s[a]*echo_lp[a];
++        /* Compress only the hot return. Keep the first repeat intact. */
++        f32 hot=clampf((fb_s[a]-.84f)*6.f,0.f,1.f);
++        if(hot>0.f)loop+=hot*(softclip(7.f*loop)*(1.f/7.f)-loop);
++        w=softclip(1.65f*(tape_in[a]+loop))*(32767.f/1.65f);
 +        echo_buf[rack_id][echo_w[rack_id] & (ECHO_N - 1u)] = (int16_t)w;
 +        echo_w[rack_id]++;
 +        l[n] += (echo_ol[rack_id] + tl) * 0.5f;
@@ -1060,66 +1101,115 @@ index bccd826..5e508c4 100644
 -    wet = x * (0.25f + 0.55f * x);
 -    room = 0.74f + 0.235f * x;
 -    if (x <= 0.0f && wet_s < 0.0005f)
-+    /* Custom spring / plate / hall. Same lightweight diffusion buffers, different damping and
-+     * dispersion, with smoothly fading wet signals on engine changes. */
-+    x=vt ? rack[3][3]*.01f:0;
-+    wet=x*(.36f+.55f*x);
-+    room=.65f+.32f*rack[3][1]*.01f;
-+    if(vt==1)room*=.92f;
-+    if(vt==3)room=minf(.985f,room+.055f);
-+    if(spill[rack_id]>0.0001f){wet=maxf(wet,previous_wet[rack_id]*spill[rack_id]);room=maxf(room,previous_room[rack_id]*spill[rack_id]);}
-+    else {previous_wet[rack_id]=wet;previous_room[rack_id]=room;}
-+    if (x <= 0.0f && wet_s[rack_id] < 0.0005f && wet<0.0005f)
-         return;
-     for (n = 0; n < CTRL; n++) {
-         f32 in, o[2];
+-        return;
+-    for (n = 0; n < CTRL; n++) {
+-        f32 in, o[2];
 -        wet_s += (wet - wet_s) * 0.002f;
 -        room_s += (room - room_s) * 0.002f;
 -        in = (l[n] + r[n]) * 0.03f + 1e-18f;
-+        wet_s[rack_id] += (wet - wet_s[rack_id]) * 0.002f;
-+        room_s[rack_id] += (room - room_s[rack_id]) * 0.002f;
-+        in = (l[n] + r[n]) * 0.03f * (vt?1.f:0.f) + 1e-18f;
-         for (c = 0; c < 2; c++) {
-             f32 acc = 0.0f;
-             for (i = 0; i < NCOMB; i++) {
+-        for (c = 0; c < 2; c++) {
+-            f32 acc = 0.0f;
+-            for (i = 0; i < NCOMB; i++) {
 -                f32 *b = comb_b[c][i];
 -                uint16_t k = comb_i[c][i];
-+                f32 *b = comb_b[rack_id][c][i];
-+                uint16_t k = comb_i[rack_id][c][i];
-                 f32 y = b[k];
+-                f32 y = b[k];
 -                comb_f[c][i] = y * 0.68f + comb_f[c][i] * 0.32f;
 -                b[k] = in + comb_f[c][i] * room_s;
 -                if (++k >= comb_n[c][i]) k = 0;
 -                comb_i[c][i] = k;
 -                acc += y;
-+                f32 damp=(vt==1?.65f:vt==2?.90f:.52f)-.40f*rack[3][2]*.01f;
-+                comb_f[rack_id][c][i]=y*damp+comb_f[rack_id][c][i]*(1-damp);
-+                b[k] = in + comb_f[rack_id][c][i] * room_s[rack_id];
-+                if (++k >= comb_n[rack_id][c][i]) k = 0;
-+                comb_i[rack_id][c][i] = k;
-+                acc += (vt==1 && (i&1)) ? -y*.75f : y;
-             }
-             for (i = 0; i < NAP; i++) {
+-            }
+-            for (i = 0; i < NAP; i++) {
 -                f32 *b = ap_b[c][i];
 -                uint16_t k = ap_i[c][i];
-+                f32 *b = ap_b[rack_id][c][i];
-+                uint16_t k = ap_i[rack_id][c][i];
-                 f32 y = b[k];
+-                f32 y = b[k];
 -                b[k] = acc + y * 0.5f;
-+                f32 diffusion=vt==1?.72f:vt==2?.58f:.45f;
-+                b[k] = acc + y * diffusion;
-                 acc = y - acc;
+-                acc = y - acc;
 -                if (++k >= ap_n[c][i]) k = 0;
 -                ap_i[c][i] = k;
-+                if (++k >= ap_n[rack_id][c][i]) k = 0;
-+                ap_i[rack_id][c][i] = k;
++    /* Freeze the choice of topology when switched off so the tail can decay.
++       Keep advancing a muted tank until the delays have flushed. */
++    Tank *v=&tanks[a];
++    int type=vt?vt:v->type;
++    if(!type)return;
++    v->type=type;
++    x=vt?rack[3][3]*.01f:0.f;
++    wet=x*(.46f+.46f*x);
++    f32 decay=.01f*rack[3][1], damping=.01f*rack[3][2];
++    room=type==1?.49f+.442f*decay:type==2?.57f+.39f*decay:.64f+.331f*decay;
++    f32 bandwidth=(type==1?.72f:type==2?.94f:.80f)-.56f*damping;
++    if(spill[a]>.0001f){
++        wet=maxf(wet,previous_wet[a]*spill[a]);
++        room=maxf(room,previous_room[a]*spill[a]);
++    }else {previous_wet[a]=wet;previous_room[a]=room;}
++    if(wet<.00001f && wet_s[a]<.00001f){
++        if(v->idle>=(int)(2.f*SRf))return;
++        v->idle+=CTRL;
++        room=.25f;
++    }else v->idle=0;
++    f32 gain=type==1?4.65f:type==2?3.28f:3.55f;
++    for(n=0;n<CTRL;n+=2){
++        wet_s[a]+=(wet-wet_s[a])*.004f;
++        room_s[a]+=(room-room_s[a])*.004f;
++        f32 mono=x>0?(l[n]+l[n+1]+r[n]+r[n+1])*.25f:0.f;
++        v->dc+=.025f*(mono-v->dc);
++        v->high+=(type==1?.47f:.84f)*(mono-v->dc-v->high);
++        unsigned h=v->head;
++        v->early[h]=v->high;
++        v->head=(h+1)&1023;
++        f32 input[2],y[8],sum=0.f;
++        for(c=0;c<2;c++){
++            f32 u;
++            if(type==3){
++                u=.72f*v->early[(h-489-67*c)&1023]+.38f*v->early[(h-827+109*c)&1023];
++            }else if(type==2)u=v->early[(h-103-19*c)&1023];
++            else u=disperse(v,c,v->high);
++            input[c]=diffuse(v,c,0,127+12*c,u,type==1?.42f:.67f);
++        }
++        f32 *b=v->line;
++        for(int i=0;i<8;i++){
++            f32 tap=b[v->pos[i]];
++            v->low[i]+=bandwidth*(tap-v->low[i]);
++            y[i]=v->low[i];
++            sum+=y[i];
++            b+=lengths[i];
++        }
++        /* Spring has two independent dispersive loops. Plate couples the
++           left and right banks with a normalized four-way Hadamard.
++           Hall scatters all eight paths with a Householder reflection. */
++        f32 path[8];
++        if(type==1){
++            for(int i=0;i<8;i++)path[i]=y[(i+2)&7];
++            path[0]=disperse(v,2,path[0]);
++            path[1]=disperse(v,3,path[1]);
++        }else if(type==2){
++            for(int i=0;i<8;i+=4){
++                f32 p=y[i]+y[i+1],q=y[i]-y[i+1],s=y[i+2]+y[i+3],d=y[i+2]-y[i+3];
++                path[i^4]=(p+s)*.5f;
++                path[(i+1)^4]=(q+d)*.5f;
++                path[(i+2)^4]=(p-s)*.5f;
++                path[(i+3)^4]=(q-d)*.5f;
              }
-             o[c] = acc;
+-            o[c] = acc;
++        }else for(int i=0;i<8;i++)path[i]=y[(i+1)&7]-.25f*sum;
++        b=v->line;
++        for(int i=0;i<8;i++){
++            unsigned idx=v->pos[i];
++            b[idx]=input[i&1]*((i&2)?-.19f:.19f)+room_s[a]*path[i];
++            v->pos[i]=idx+1==lengths[i]?0:idx+1;
++            b+=lengths[i];
++        }
++        for(c=0;c<2;c++){
++            f32 z=y[c]+y[c+2]-y[c+4]-y[c+6];
++            if(type==3)z+=.14f*v->early[(h-237-86*c)&1023];
++            z=diffuse(v,c,1,211+30*c,z,type==1?.58f:.65f)*wet_s[a]*gain;
++            f32 *out=c?r:l;
++            out[n]+=.5f*(v->last[c]+z);
++            out[n+1]+=z;
++            v->last[c]=z;
          }
 -        l[n] += o[0] * wet_s * 2.2f;
 -        r[n] += o[1] * wet_s * 2.2f;
-+        l[n] += o[0] * wet_s[rack_id] * 2.2f;
-+        r[n] += o[1] * wet_s[rack_id] * 2.2f;
      }
  }
 diff --git a/core/gfx.c b/core/gfx.c

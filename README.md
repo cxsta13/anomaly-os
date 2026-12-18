@@ -1,6 +1,15 @@
-# ANOMALY OS 0.20.0-test
+# ANOMALY OS 0.21.0-test
 
 Versão experimental para FM1. No computador, abra o HTML e clique em Ativar áudio. O .rfm1 é para RemoteFM1. Apenas o .fwsc gerado pela compilação física é instalável.
+## Tape Echo e Reverb
+
+Os controles e atalhos da 0.20 continuam iguais. Cada parte tem seu próprio delay e reverb.
+
+- Em FXS → ECHO, comece com TAPE FREE, TIME 50 (205 ms), FEEDBACK 55 e MIX 30. O tempo varia de 35 a 715 ms em FREE. Em SYNC, o limite físico da linha é de aproximadamente 735 ms a 44,1 kHz. Divisões mais longas ficam nesse limite.
+- As repetições perdem graves e agudos gradualmente. A saturação da fita atua sobre o sinal gravado. Acima de 90 de FEEDBACK as repetições podem crescer até a auto-oscilação. Comece com volume baixo. Volte FEEDBACK a zero para interromper a regeneração e deixe a última repetição sair.
+- Em FXS → REVERB, compare SPRING, PLATE e HALL com DECAY 65, DAMP 40 e MIX 35. SPRING usa dispersão e dois circuitos de mola. PLATE cruza as reflexões entre dois bancos. HALL acrescenta reflexões iniciais estéreo e uma rede de oito linhas. DAMP mais alto escurece a cauda.
+- No FM1, teste primeiro uma nota curta em SINGLE. Em seguida, teste LAYER com dois reverbs, dois delays e oito vozes. Verifique se há estalos ao mover TIME, trocar de timbre ou soltar o acorde. Os testes automatizados usam o núcleo em computador e não medem a carga da CPU do FM1.
+
 
 ## Controles de palco
 
