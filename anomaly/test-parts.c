@@ -31,7 +31,12 @@ int main(int argc,char**argv){
  for(int i=0;i<8;i++){
    midi(white[i],1);assert(note(3,fm[i]));midi(white[i],0);assert(!count(3));
  }
- midi(61,1);assert(!count(3));midi(61,0);
+ midi(61,1);assert(note(3,65));midi(60,1);midi(61,0);assert(note(3,65));midi(60,0);assert(!count(3));
+ for(int sc=8;sc<=13;sc++){
+    k(1,sc);assert(st.keys[1]==sc);
+    for(int i=0;i<8;i++){midi(white[i],1);assert(count(3)==1);midi(white[i],0);assert(!count(3));}
+ }
+ k(1,2);
  key(7,1);assert(note(3,65));k(0,3);key(7,0);assert(!count(3));
  midi(60,1);assert(note(3,63));k(1,0);midi(60,0);assert(!count(3));
  k(0,0);tap(H1_BTN_HOME);
@@ -85,6 +90,18 @@ int main(int argc,char**argv){
  assert(count(MAM)==1&&count(13)==4);
  for(int i=0;i<4;i++)midi(60+i*3,0);assert(!count(MAM)&&!count(13));
  modes(PERF_SINGLE);assert(st.inst==MAM);midi(48,1);midi(52,1);assert(count(MAM)==1);midi(52,0);assert(note(MAM,48));midi(48,0);
+ tap(H1_BTN_HOME);tap(H1_BTN_GLO);tap(H1_BTN_GLO);assert(h1_page()==PG_CHAR);
+ for(int i=0;i<4;i++)k(i,80);
+ modes(PERF_CHORD);tap(H1_BTN_HOME);tap(H1_BTN_SEL);k(0,5);k(1,2);
+ for(int i=0;i<4;i++)combo(H1_BTN_ARP);
+ assert(h1_page()==PG_HARM);
+ for(int e=1;e<=5;e++){
+   k(0,e);k(1,e%3);k(2,e%3);k(3,1);
+   for(int i=0;i<7;i++){
+     midi(53+i,1);assert(count(perf_inst[0])>0);
+     midi(53+i,0);assert(!count(perf_inst[0]));
+   }
+ }
  puts("PARTS: layer 4+4, A/B live edit + envelope + chaos, 4-note chord learn, mono lead fallback, fixed triggers & OCT, hold, MAMMOTH mono OK");
  return 0;
 }

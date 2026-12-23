@@ -1,0 +1,496 @@
+diff --git a/app/app.c b/app/app.c
+index 4652829..c2649c3 100644
+--- a/app/app.c
++++ b/app/app.c
+@@ -64,8 +64,14 @@ static void band_send(void)              /* (waits for the panel if it is still
+     sq_full = 0;
+ }
+ 
++extern void performance_tick(uint32_t);
++static void midi_in(void);
+ static void send_some(void)
+ {
++    /* Drain the USB/TRS queue during drawing on the existing main-thread writer. */
++    static uint32_t checked;
++    uint32_t ticks=plat_ticks24();
++    if(ticks-checked>=500u*PLAT_TICKS_PER_US){checked=ticks;performance_tick(plat_ms());midi_in();}
+     if (!sq_full)
+         band_fill();
+     else if (panel_idle())
+@@ -156,6 +162,7 @@ static void usb_news(void)
+ 
+ static void poll_notes(void)
+ {
++    performance_tick(plat_ms());
+     uint32_t keys = plat_keys(), changed = keys ^ keys_was;
+     for (uint32_t k = 0; changed && k < NKEYS; k++)
+         if ((changed >> k) & 1u)
+@@ -166,7 +173,6 @@ static void poll_notes(void)
+ 
+ static void input(void)
+ {
+-    extern void performance_tick(uint32_t);
+     performance_tick(plat_ms());
+     uint32_t keys = plat_keys(), btn = plat_buttons(), k;
+     for (k = 0; k < NKEYS; k++)
+diff --git a/core/dsp.h b/core/dsp.h
+index 412d6fd..6e027f6 100644
+--- a/core/dsp.h
++++ b/core/dsp.h
+@@ -36,11 +36,33 @@ static inline f32 blep(f32 t, f32 dt)
+     }
+     return 0.0f;
+ }
+-static inline f32 saw_bl(f32 ph, f32 dt) { return 2.0f * ph - 1.0f - blep(ph, dt); }
++/* At high pitches crossfade progressively shorter Fourier series.
++ * Below the transition retain the original low-frequency PolyBLEP. */
++extern f32 osc_bank[6][1025];
++static inline f32 table_at(int row,f32 ph){
++    f32 x=fractf(ph)*1024.f;
++    int i=(int)x;
++    f32 a=osc_bank[row][i&1023];
++    return a+(osc_bank[row][(i&1023)+1]-a)*(x-i);
++}
++static inline f32 saw_bl(f32 ph, f32 dt) {
++    if(dt>.006f){
++        int j=dt>=.25f?0:dt>=.125f?1:dt>=.0625f?2:dt>=.03125f?3:dt>=.015625f?4:5;
++        f32 a=table_at(j,ph);
++        if(j==0)return a*clampf((.5f-dt)*20.f,0.f,1.f);
++        f32 mix=clampf(2.f-4.f*(1<<j)*dt,0.f,1.f);
++        f32 low=table_at(j-1,ph);
++        a=low+(a-low)*mix;
++        if(dt>=.0078125f)return a;
++        f32 raw=2.f*ph-1.f-blep(ph,dt);
++        return raw+(a-raw)*((dt-.006f)/.0018125f);
++    }
++    return 2.0f * ph - 1.0f - blep(ph, dt); }
+ static inline f32 pulse_bl(f32 ph, f32 dt, f32 duty)
+ {
+     f32 p2 = ph + 1.0f - duty;
+     if (p2 >= 1.0f) p2 -= 1.0f;
++    if(dt>.006f)return saw_bl(p2,dt)-saw_bl(ph,dt);
+     return (ph < duty ? 1.0f : -1.0f) + blep(ph, dt) - blep(p2, dt) - (2.0f * duty - 1.0f);
+ }
+ 
+diff --git a/core/inst_cozy.c b/core/inst_cozy.c
+index 727125d..dbb6cd1 100644
+--- a/core/inst_cozy.c
++++ b/core/inst_cozy.c
+@@ -4,7 +4,7 @@
+  * its back to you, a record going round under a hanging lamp, a mug that is still warm. The town's
+  * windows light up with the notes you hold.
+  *
+- *   K1 DUST    crackle and hiss                         motes drift in the lamplight
++ *   K1 WARMTH  soft saturation with gain compensation
+  *   K2 WOW     the record is warped                     the record wobbles, the arm rides it
+  *   K3 MUFFLE  a blanket over the speaker               the curtains close
+  *   K4 SWAY    tremolo, side to side                    the lamp swings, and the light with it
+@@ -31,24 +31,24 @@ static const CAlgo CA[NALGO] = {
+ 
+ static struct {
+     int algo;
+-    f32 dust, wowk, muffle, sway, wow, kd, trem;
++    f32 warmth, wowk, muffle, sway, wow, kd, trem;
+ } C;
+-static f32 wow_ph, flut_ph, trem_ph, wander, wander_t, lp_l[2], lp_r[2], pop_e, pop_lp, hiss_lp, act, radio_s[2], hum_ph;
+-static uint32_t dust_rng = 0xD057D057u;
+-static volatile int sounding;
++static f32 wow_ph, flut_ph, trem_ph, wander, wander_t, lp_l[2], lp_r[2], radio_s[2];
++static uint32_t wander_rng = 0xD057D057u;
++
+ 
+ static void cozy_block(const Blk *b)
+ {
+     f32 dt = b->step;
+     C.algo = b->algo;
+-    C.dust = b->k[0];
++    C.warmth = b->k[0];
+     C.wowk = b->k[1];
+     C.muffle = b->k[2];
+     C.sway = b->k[3];
+     wow_ph = fractf(wow_ph + 0.62f * dt);
+     flut_ph = fractf(flut_ph + 5.7f * dt);
+     if (dt > 0.0f) {
+-        wander_t += (rng_s(&dust_rng) - wander_t) * 0.01f;
++        wander_t += (rng_s(&wander_rng) - wander_t) * 0.01f;
+         wander += (wander_t - wander) * 0.02f;
+     }
+     C.wow = C.wowk * C.wowk * (0.5f * tsin(wow_ph) + 0.09f * tsin(flut_ph) + 0.5f * wander);
+@@ -133,37 +133,28 @@ static void cozy_render(Voice *v, const Blk *b, f32 *out, int n)
+     v->s[2] = body * (key < 1.0f ? C.kd * (1.0f - (1.0f - C.kd) * (1.0f - key) * 3.0f) : C.kd);
+     v->s[3] = hit * (1.0f - onepole_k(algo == 2 ? 0.05f : 0.12f, b->sr / (f32)n));
+     v->s[4] = fb;
+-    sounding = 1;
++
+ }
+ 
+ static void cozy_post(const Blk *b, f32 *l, f32 *r, int n)
+ {
+-    f32 cut = 15000.0f * exp2fx(-C.muffle * 4.6f), k = onepole_k(1.0f / (H1_TAU * cut), b->sr), d2 = C.dust * C.dust;
++    f32 cut = 15000.0f * exp2fx(-C.muffle * 4.6f), k = onepole_k(1.0f / (H1_TAU * cut), b->sr), d2 = C.warmth * C.warmth;
+     f32 depth = C.sway * 0.7f, tl = 1.0f - depth * (0.5f + 0.5f * C.trem), tr = 1.0f - depth * (0.5f - 0.5f * C.trem);
+-    f32 pp = d2 * 0.0012f, want = sounding ? 1.0f : 0.3f;
++    f32 drive=1.f+6.f*d2, trim=1.f/(1.f+2.f*d2);
+     Svf rf;
+     int i, radio = C.algo == 7;
+-    sounding = 0;
++
+     svf_set(&rf, 1300.0f, 0.9f, b->isr);
+-    hum_ph = fractf(hum_ph + 100.0f * (f32)n * b->isr);
+     for (i = 0; i < n; i++) {
+-        f32 nz = noise_s(&dust_rng), x, lo, bp;
+-        act += (want - act) * 0.00005f;
+-        if (rng_f(&dust_rng) < pp)               /* a pop: a click that rings for a moment */
+-            pop_e = (0.25f + 0.75f * rng_f(&dust_rng)) * (rng_next(&dust_rng) & 1u ? 1.0f : -1.0f);
+-        pop_lp += (pop_e - pop_lp) * 0.35f;
+-        pop_e *= 0.9f;
+-        hiss_lp += (nz - hiss_lp) * 0.3f;
+-        /* (the pops were 0.5 of full scale: on top of a chord they were the loudest thing in the mix) */
+-        x = (pop_lp * 0.25f + hiss_lp * 0.02f * (0.4f + C.dust)) * C.dust * act;
+-        if (radio) {                             /* RADIO: a small speaker, and the mains under it */
++        f32 lo,bp;
++        if(radio){
+             f32 m = (l[i] + r[i]) * 0.5f;
+             SVF_TICK(rf, radio_s, m, lo, bp);
+             (void)lo;
+-            l[i] = r[i] = softclip(bp * 2.2f) * 0.8f + 0.006f * tsin(hum_ph + (f32)i * 100.0f * b->isr);
++            l[i] = r[i] = softclip(bp * 2.2f) * 0.8f;
+         }
+-        l[i] = l[i] * tl + x;
+-        r[i] = r[i] * tr + x;
++        l[i]=tl*(l[i]+C.warmth*(softclip(l[i]*drive)*trim-l[i]));
++        r[i]=tr*(r[i]+C.warmth*(softclip(r[i]*drive)*trim-r[i]));
+         lp_l[0] += (l[i] - lp_l[0]) * k; lp_l[1] += (lp_l[0] - lp_l[1]) * k;
+         lp_r[0] += (r[i] - lp_r[0]) * k; lp_r[1] += (lp_r[0] - lp_r[1]) * k;
+         l[i] = lp_l[1];
+@@ -174,7 +165,7 @@ static void cozy_post(const Blk *b, f32 *l, f32 *r, int n)
+ const InstDef inst_cozy = {
+     "REEL",
+     {255, 181, 109},
+-    {"DUST", "WOW", "MUFFLE", "SWAY"},
++    {"WARMTH", "WOW", "MUFFLE", "SWAY"},
+     {"TINE", "REED", "FELT", "TAPE", "VIBES", "DUSK", "TOY", "RADIO"},
+     {{35, 30, 35, 25}, 0, {0, 60, 100, 50}, {0, 55, 0, 0}, {8, 4, 30, 42}, {0, 3, 1, 60}, {0, 0, 0}},
+     0.3f,
+diff --git a/core/internal.h b/core/internal.h
+index 60db9f2..3aa7f41 100644
+--- a/core/internal.h
++++ b/core/internal.h
+@@ -278,7 +278,7 @@ int eng_perf_mode(void);
+ static inline int part_ok(uint32_t p) { return PART_SOME(p) && PART_ALGO(p) < NALGOS(PART_INST(p)); }
+ 
+ /* ---- settings pages ------------------------------------------------------------------- */
+-enum { PG_HOME, PG_MIDI2, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, PG_STRUM, PG_LFO2, PG_MATRIX, PG_FILTER, PG_FENV, PG_FMOD, PG_CENV, PG_OS1, PG_OS2, PG_OS3, PG_MENV, PG_ANALOG, PG_MONO, PG_CH, PG_CH2, PG_CH3, PG_PARTS, PG_PMIX, PG_PTUNE, PG_MIXCTL, NPAGE };
++enum { PG_HOME, PG_MIDI2, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, PG_STRUM, PG_LFO2, PG_MATRIX, PG_FILTER, PG_FENV, PG_FMOD, PG_CENV, PG_OS1, PG_OS2, PG_OS3, PG_MENV, PG_ANALOG, PG_MONO, PG_CH, PG_CH2, PG_CH3, PG_HARM, PG_CHAR, PG_PARTS, PG_PMIX, PG_PTUNE, PG_MIXCTL, NPAGE };
+ #define PG_BUTTONS PG_MIDI       /* the pages from here on have no button: SELECT goes on to them from SEQ */
+ 
+ /* The MIDI and SETUP pages' settings (0.3.1): each 0 as it was before them. Saved packed in H1State.rsv, so
+@@ -392,6 +392,7 @@ extern Voice voices[NVOICE];
+ extern uint32_t eng_rng;
+ 
+ /* scale helper shared by UI and engine */
++extern uint8_t character[4];
+ int scale_white(int note,int anchor);
+ 
+ /* ui.c */
+diff --git a/core/synth.c b/core/synth.c
+index d8de1b6..7900a93 100644
+--- a/core/synth.c
++++ b/core/synth.c
+@@ -141,11 +141,45 @@ static void mout(int on, int note, int vel)
+         eng_mout3(on ? 0x90u : 0x80u, (uint8_t)note, (uint8_t)(on ? iclamp(vel, 1, 127) : 0));
+ }
+ 
++/* Common stereo tape path. No noise source. */
++static void character_run(f32 *l,f32 *r){
++    static f32 ring[2][256],lp[2],slow,fast,mix;
++    static unsigned w,filled;
++    f32 age=.01f*character[0],wow=.01f*character[1],flutter=.01f*character[2];
++    f32 wet=.01f*character[3];
++    if(!wet && mix<.00001f){filled=0;return;}
++    for(int i=0;i<CTRL;i++){
++        slow=fractf(slow+.49f*ISR);fast=fractf(fast+5.7f*ISR);
++        f32 d=1.f+wow*(48.f+47.f*tsin(slow))+flutter*(3.f+2.9f*tsin(fast));
++        int k=(int)d;
++        mix+=.002f*((filled>110?wet:0)-mix);
++        for(int c=0;c<2;c++){
++            f32 *x=(c?r:l)+i;
++            ring[c][w&255]=*x;
++            f32 a=ring[c][(w-k)&255];
++            a+=(ring[c][(w-k-1)&255]-a)*(d-k);
++            if(!wow&&!flutter)a=*x;
++            lp[c]+=(1.f-.84f*age)*(a-lp[c]);
++            f32 y=lp[c]+age*(softclip(lp[c]*(1.f+3.f*age))/(1.f+age)-lp[c]);
++            *x+=mix*(y-*x);
++        }
++        w++;if(filled<112)filled++;
++    }
++}
++f32 osc_bank[6][1025] H1_POOL;
++uint8_t character[4];
+ void dsp_init(void)
+ {
+     int i;
+     for (i = 0; i <= SIN_N; i++)
+         sin_tab[i] = sin_turns((f32)i / (f32)SIN_N);
++    for(i=0;i<=1024;i++){
++        f32 sum=0;
++        for(int h=1,j=0;h<=32;h++){
++            sum-=.63661977f*sin_tab[(2*i*h)&2047]/h;
++            if(h==(1<<j))osc_bank[j++][i]=sum;
++        }
++    }
+ }
+ 
+ /* ---- scales --------------------------------------------------------------------------- */
+@@ -158,15 +192,16 @@ static const uint16_t SCALE_MASK[] = {
+     0x4E9,      /* BLUES */
+     0x6AD,      /* DORIAN */
+     0x555,      /* WHOLE */
++    0x9ad,0xaad,0x5ab,0x5b3,0x6b5,0xad5,
+ };
+ 
+ int scale_white(int note,int anchor)
+ {
+     static const int8_t degree[12]={0,-1,1,-1,2,3,-1,4,-1,5,-1,6};
+     int scale=st.keys[1];
+-    if(!scale || scale>=8)return note;
++    if(!scale || scale>=14)return note;
+     int d=degree[note%12];
+-    if(d<0)return -1;
++    if(d<0)d=degree[note%12-1];
+     int count=scale==3||scale==4?5:scale==5||scale==7?6:7;
+     int step=(note/12-anchor/12)*7+d;
+     int index=(step%count+count)%count;
+@@ -2213,6 +2248,7 @@ static void block(f32 *L, f32 *R)
+ 
+     if(!audio_mode)filter_run(L,R,cur_i,ir[cur_i].m.lfo);
+     if(!audio_mode)fx_block(L,R,&st.ip[cur_i],bpm,0,cur_i);
++    character_run(L,R);
+     for(n=0;n<CTRL;n++){f32 side=(L[n]-R[n])*(st.glo[1]-50)*.01f;L[n]+=side;R[n]-=side;}
+ 
+     if (cue_p)
+diff --git a/core/ui.c b/core/ui.c
+index 90c8096..1eaa17c 100644
+--- a/core/ui.c
++++ b/core/ui.c
+@@ -32,7 +32,7 @@ static const char *const O_SHAPE[] = {"SINE", "TRI", "RAMP", "SQR", "STEP", "DRI
+ static const char *const O_TARGET[] = {"PITCH", "K1", "K2", "K3", "K4", "LEVEL", "PAN"};
+ static const char *const O_TIME[] = {"1/32", "1/16", "1/8T", "1/8", "3/16", "1/4", "3/8", "1/2"};
+ static const char *const O_ROOT[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+-static const char *const O_SCALE[] = {"CHROM", "MAJOR", "MINOR", "PENTA", "MPENT", "BLUES", "DORIAN", "WHOLE"};
++static const char *const O_SCALE[] = {"CHROM", "MAJOR", "MINOR", "PENTA", "MPENT", "BLUES", "DORIAN", "WHOLE", "HARM MIN", "MEL MIN", "PHRYGIAN", "PHRY DOM", "MIXOLYD", "LYDIAN"};
+ static const char *const O_ONOFF[] = {"OFF", "ON"};
+ static const char *const O_BARS[] = {"1", "2", "4", "8", "16", "32", "64", "128"};
+ static const char *const O_QUANT[] = {"FREE", "1/16", "1/8"};
+@@ -79,10 +79,13 @@ static void perf_select_engine(int role,int inst);
+ static const char *const mw[]={"TRI","SAW","SQR","PULSE"},*const mr[]={"32'","16'","8'","4'","2'"},*const mp[]={"LAST","LOW","HIGH"};
+ #define MOS(t) {{"WAVE",PK_ENUM,3,0,0,mw},{"RANGE",PK_ENUM,4,0,0,mr},{"VOLUME",PK_PCT,100,0,0,0},{t,PK_INT,100,0,-50,0}}
+ #define MVAL(n) {n,PK_PCT,100,0,0,0}
++static uint8_t harmony[4];
++static const char *const ext[]={"SAVED","TRIAD","7","9","11","13"};
++static const char *const spread[]={"CLOSE","OPEN","DROP 2"};
+ const PageDef pages[NPAGE] = {
+     {"HOME", {{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}}},
+     {"MIDI 2",{{"CHAN A",PK_ENUM,16,0,0,O_CHAN},{"CHAN B",PK_ENUM,16,0,0,O_CHAN},{"BEND",PK_ENUM,3,0,0,destinations},{"PEDAL",PK_ENUM,3,0,0,destinations}}},
+-    {"KEYS", {{"ROOT", PK_ENUM, 11, 0, 0, O_ROOT}, {"SCALE", PK_ENUM, 7, 0, 0, O_SCALE},
++    {"KEYS", {{"ROOT", PK_ENUM, 11, 0, 0, O_ROOT}, {"SCALE", PK_ENUM, 13, 0, 0, O_SCALE},
+               {"GLIDE", PK_ENUM, 2, 0, 0, glide_modes}, {"TIME",PK_PCT,100,0,0,0}}},
+     {"ENV", {{"ATTACK", PK_PCT, 100, 0, 0, 0}, {"DECAY", PK_PCT, 100, 0, 0, 0},
+              {"SUSTAIN", PK_PCT, 100, 0, 0, 0}, {"RELEASE", PK_PCT, 100, 0, 0, 0}}},
+@@ -120,6 +123,8 @@ const PageDef pages[NPAGE] = {
+     [PG_MONO]={"MONO",{{"PRIORITY",PK_ENUM,2,0,0,mp},{"RETRIG",PK_ENUM,1,0,0,O_ONOFF},{"LEGATO",PK_ENUM,1,0,0,O_ONOFF},MVAL("VELOCITY")}},
+     [PG_CH]={"CHORD",{{"MODE",PK_ENUM,1,0,0,O_ONOFF},{"BANK",PK_ENUM,3,0,0,banks},{"SLOT",PK_ENUM,6,0,0,ch_names},{"LEARN",PK_ENUM,1,0,0,O_ONOFF}}},
+     [PG_CH2]={"CHORD PLAY",{{"TRANS",PK_INT,48,0,-24,0},{"STRUM",PK_INT,250,0,0,0},{"HUMAN",PK_PCT,100,0,0,0},{"HOLD",PK_ENUM,1,0,0,O_ONOFF}}},
++    [PG_HARM]={"HARMONY",{{"CHORD",PK_ENUM,5,0,0,ext},{"INV",PK_INT,3,0,0,0},{"VOICING",PK_ENUM,2,0,0,spread},{"LEADING",PK_ENUM,1,0,0,O_ONOFF}}},
++    [PG_CHAR]={"CHARACTER",{{"AGE",PK_PCT,100,0,0,0},{"WOW",PK_PCT,100,0,0,0},{"FLUTTER",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
+     [PG_CH3]={"CHORD SET",{{"SPLIT",PK_ENUM,4,0,0,splits},{"VEL",PK_INT,127,1,0,0},{"OUT",PK_ENUM,1,0,0,O_ONOFF},{"CLEAR",PK_ENUM,1,0,0,O_ONOFF}}},
+     [PG_CENV]={"CHAOS ENV",{{"ATTACK",PK_PCT,100,0,0,0},{"DECAY",PK_PCT,100,0,0,0},{"SUSTAIN",PK_PCT,100,0,0,0},{"RELEASE",PK_PCT,100,0,0,0}}},
+     [PG_MIXCTL]={"LIVE MIX",{{"PART A",PK_ENUM,2,0,0,switches},{"PART B",PK_ENUM,2,0,0,switches},{"FADE",PK_INT,100,0,-50,0},{"SWAP",PK_ENUM,1,0,0,O_ONOFF}}},
+@@ -153,6 +158,8 @@ uint8_t *page_value(int pg, int i)
+     case PG_PTUNE:return &perf_tune[i];
+     case PG_STRUM:return &st.strum[i];
+     case PG_LFO2:return &st.lfo2[st.inst][i];
++    case PG_HARM:return &harmony[i];
++    case PG_CHAR:return &character[i];
+     case PG_MATRIX:return i==3?&slot:perf_mode?&perf_matrix[st.inst][slot&3][i]:&st.matrix[slot&3][i];
+     case PG_ARP: return &st.ip[perf_mode?perf_inst[0]:st.inst].arp[i];
+     case PG_LFO: return &ip->lfo[i];
+@@ -376,7 +383,7 @@ static void strum_on(int pitch,int velocity,int midi){
+     if(!st.strum[0]||st.ip[perf_mode?perf_inst[0]:st.inst].arp[0]){eng_post_note(1,pitch,velocity,midi);return;}
+     strum_cancel(pitch,midi);
+     if(!nstroke){
+-        played=0;strum_at=now+18;reverse=st.strum[0]==2||(st.strum[0]==3&&(alternate++&1));
++        played=0;strum_at=now+(midi?5:18);reverse=st.strum[0]==2||(st.strum[0]==3&&(alternate++&1));
+     }
+     if(nstroke<16)strokes[nstroke++]=(Stroke){pitch,velocity,midi};
+ }
+@@ -387,6 +394,7 @@ static BankData bank;
+ static Shape draft;
+ static uint8_t refs[128],origin[128],mididown[128],held_pitch[6],pending[6];
+ /* Store pitch + 1 to release the right note after a root or scale change. */
++static uint8_t owners[3][128],local_count[128];
+ static uint8_t midi_pitch[3][128];
+ static int lead_pitch(int key,int midi){
+     int raw=midi?key:53+key;
+@@ -399,20 +407,30 @@ static int lead_pitch(int key,int midi){
+ static int midi_event_pitch(int lane,int key,int down){
+     uint8_t *slot=&midi_pitch[lane][key];
+     int n=(int)*slot-1;
+-    if(!down){*slot=0;return n;}
+-    if(n<0){n=lead_pitch(key,1);*slot=(uint8_t)(n+1);}
++    if(!down){
++        *slot=0;
++        if(n>=0 && !ch[0] && owners[lane][n] && --owners[lane][n])return -1;
++        return n;
++    }
++    if(n>=0)return -1;
++    if(n<0){n=lead_pitch(key,1);*slot=(uint8_t)(n+1);if(n>=0&&!ch[0]&&owners[lane][n]++)return -1;}
+     return n;
+ }
+ static int sounding=-1,trigger=-1,started,total,needs_save,save_error;
+ static uint32_t next_ms;
+ static Shape *selected(void){return &bank.slots[ch[1]][ch[2]];}
++static int prev_count,prev_notes[6];
++
+ static void ch_reset(void){
++ prev_count=0;
++ for(int i=0;i<128;i++)local_count[i]=owners[0][i]=owners[1][i]=owners[2][i]=0;
+  for(int r=0;r<3;r++)for(int i=0;i<128;i++)midi_pitch[r][i]=0;
+  for(int i=0;i<128;i++)refs[i]=mididown[i]=0;
+  for(int i=0;i<H1_NKEYS;i++)key_down[i]=0;
+  sounding=trigger=-1;started=total=0;
+ }
+ static void ch_init(void){
++ for(int i=0;i<4;i++)harmony[i]=character[i]=0;
+  for(unsigned i=0;i<sizeof bank;i++)((uint8_t*)&bank)[i]=0;
+  bank.magic[0]='A';bank.magic[1]='C';bank.magic[2]='H';bank.magic[3]=1;
+  for(int i=0;i<12;i++)ch[i]=0;
+@@ -448,18 +466,58 @@ static void ch_step(void){
+   int r=(int)(srng>>24)-128;
+   int vel=iclamp(ch[9]+r*ch[6]/800,1,127);
+   if(perf_mode==PERF_CHORD)eng_post_chord(1,pending[j],vel,!ch[10]);else ch_on(pending[j],vel,!ch[10]);
+-  next_ms+=ch[5]+r*ch[5]*ch[6]/51200;
++  next_ms+=ch[5]+r*ch[5]*ch[6]/51200+(r+128)*ch[6]/4000;
++ }
++}
++static void sort_notes(int *p,int n){
++ for(int i=1;i<n;i++)for(int j=i;j>0&&p[j]<p[j-1];j--){
++    int t=p[j];p[j]=p[j-1];p[j-1]=t;
+  }
+ }
+ static void ch_play(int k,int source){
+  Shape *b=&bank.slots[ch[1]][k];ch[2]=k;
+- if(!b->n){toast("EMPTY",0,0,0,-1);return;}
++ int a[6],n=0;
++ if(harmony[0]){
++    if(!st.keys[1]||(st.keys[1]>=3&&st.keys[1]<=5)||st.keys[1]==7){
++        toast("USE 7 NOTE SCALE",0,0,0,-1);return;
++    }
++    static const int w[7]={0,2,4,5,7,9,11};
++    int offsets[]={0,2,4,6};
++    if(harmony[0]>2){offsets[2]=6;offsets[3]=2*harmony[0]+2;}
++    n=harmony[0]==1?3:4;
++    for(int i=0;i<n;i++){
++        int d=k+offsets[i];
++        a[i]=scale_white(48+12*(d/7)+w[d%7],48);
++    }
++ }else{
++    if(!b->n){toast("EMPTY",0,0,0,-1);return;}
++    for(;n<b->n&&(perf_mode!=PERF_CHORD||n<4);n++)a[n]=b->p[n];
++ }
+  if(sounding==k&&ch[7]&&trigger<0){ch_stop();return;}
++ for(int i=0;i<harmony[1]%n;i++){
++    do{a[0]+=12;}while(a[0]<=a[n-1]&&n>1);
++    sort_notes(a,n);
++ }
++ if(n>2&&harmony[2]==1)a[1]+=12;
++ if(n>2&&harmony[2]==2)a[n-2]-=12;
++ sort_notes(a,n);
++ for(int i=0;i<n;i++){
++    a[i]+=ch[4]-24;
++    if(harmony[3]&&prev_count==n){
++       int best=a[i],score=999;
++       for(int v=a[i]-24;v<=a[i]+24;v+=12){
++          int z=v-prev_notes[i];if(z<0)z=-z;
++          if(v>=0&&v<128&&(!i||v>a[i-1])&&z<score){best=v;score=z;}
++       }
++       a[i]=best;
++    }
++ }
+  ch_stop();sounding=k;trigger=source;
+- for(int i=0;i<b->n&&(perf_mode!=PERF_CHORD||i<4);i++){
+-  int n=b->p[i]+ch[4]-24;
+-  if((unsigned)n<128)pending[total++]=n;
++ for(int i=0;i<n;i++){
++    prev_notes[i]=a[i];
++    if((unsigned)a[i]<128&&(!i||a[i]!=a[i-1]))pending[total++]=a[i];
+  }
++ prev_count=n;
+  next_ms=now;ch_step();toast(ch_names[k],0,0,0,-1);
+ }
+ static void ch_learn(int n){
+@@ -847,9 +905,10 @@ SMALL void h1_key(int key, int down)
+         note = iclamp(note, 0, 127);
+         key_down[key] = 1;
+         key_note[key] = (uint8_t)note;
+-        strum_on(note, KEYVEL[opt[OPT_KEYVEL]], 0);   /* (PLAY's KEY VEL: 127 unless set) */
++        if(!local_count[note]++)strum_on(note, KEYVEL[opt[OPT_KEYVEL]], 0);   /* (PLAY's KEY VEL: 127 unless set) */
+     } else if (key_down[key]) {
+         key_down[key] = 0;
++        if(local_count[key_note[key]]&&--local_count[key_note[key]])return;
+         strum_cancel(key_note[key],0); eng_post(EV_NOTE_OFF, key_note[key]);
+     }
+ }
+@@ -1061,7 +1120,7 @@ SMALL void h1_button(int btn,int down){
+         case H1_BTN_SAVE:tap();break;
+         case H1_BTN_FX: open_page(page>=PG_COLOR && page<PG_VERB ? page+1 : PG_COLOR); break;
+         case H1_BTN_SEQ:randomize(0);break;
+-        case H1_BTN_GLO:open_page(PG_GLO);break;
++        case H1_BTN_GLO:open_page(page==PG_GLO?PG_CHAR:PG_GLO);break;
+         case H1_BTN_HOME:if(ch[3]){ch_quiet();draft.n=ch[3]=0;}ch[11]=0;if(page==PG_HOME)name_t=0;page=PG_HOME;break;
+         case H1_BTN_EDIT:
+             if(st.inst==MAM)open_page(page>=PG_OS1 && page<PG_MONO?page+1:PG_OS1);
+@@ -1088,7 +1147,7 @@ SMALL void h1_button(int btn,int down){
+     }
+     if((btn==H1_BTN_ARP||btn==H1_BTN_EDIT)&&(btn_held&(1u<<H1_BTN_EDIT))&&(btn_held&(1u<<H1_BTN_ARP))){
+         edit_combo=1;ring_t=9;btn_fired[H1_BTN_EDIT]=btn_fired[H1_BTN_ARP]=1;
+-        open_page(page==PG_CH?PG_CH2:page==PG_CH2?PG_CH3:PG_CH);return;
++        open_page(page>=PG_CH&&page<PG_HARM?page+1:PG_CH);return;
+     }
+     if(ch[0]&&(btn==H1_BTN_OCTDN||btn==H1_BTN_OCTUP)&&(btn_held&(1u<<H1_BTN_EDIT))){
+         edit_combo=1;ring_t=9;btn_fired[H1_BTN_EDIT]=btn_fired[btn]=1;
+@@ -1179,7 +1238,7 @@ static APART void holds(void){
+         if(b==H1_BTN_SEQ && t>650){btn_fired[b]=1;randomize(1);}
+         if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;ch_quiet();toast("HUSH",0,0,0,-1);}
+         if(b==H1_BTN_GLO && t>450){btn_fired[b]=1;open_page(PG_SYNC);}
+-        if(b==H1_BTN_ARP && t>450){btn_fired[b]=1;open_page(page==PG_CH?PG_CH2:page==PG_CH2?PG_CH3:PG_CH);}
++        if(b==H1_BTN_ARP && t>450){btn_fired[b]=1;open_page(page>=PG_CH&&page<PG_HARM?page+1:PG_CH);}
+         if(b==H1_BTN_SAVE && t>450){btn_fired[b]=1;open_page(page>=PG_PARTS?page==PG_MIXCTL?PG_PARTS:page+1:PG_PARTS);}
+     }
+ }
+@@ -1257,6 +1316,7 @@ static APART void set_param(int i, int v)
+         }else *q=(uint8_t)v;
+         return;
+     }
++    if(page==PG_HARM){ch_quiet();*q=(uint8_t)v;return;}
+     if(page>=PG_CH&&page<=PG_CH3){ch_change(4*(page-PG_CH)+i,v);return;}
+     if (page == PG_MIDI && i == OPT_CHAN)
+         eng_mout3(0xB0u, 123u, 0u);              /* (what was sent on the old channel is let go there) */
+@@ -1693,6 +1753,7 @@ static void draw_page(void)
+         fit_text(120,43,msg,9,225,1);
+     }else if(perf_mode && page>=PG_COLOR&&page<=PG_VERB)g_text(53,8,perf_focus?"PART B":"PART A",10,1,1,0);
+     else if(perf_mode)g_text(160,38,perf_focus?"EDIT B":"EDIT A",8,1,.85f,0);
++    if(page==PG_CHAR)g_text(12,43,"MASTER",8,1,.7f,0);
+     if(page==PG_GLO)g_text(13,43,"HOLD GLO: SYNC",8,1,0.6f,0);
+     if(page==PG_SEQ)g_text(13,43,"SEQ: RANDOM / HOLD: MUTATE",8,1,0.6f,0);
+     if(page==PG_MACRO||page==PG_CENV)g_text(13,43,"HOLD REC",8,1,0.6f,0);
+@@ -1704,7 +1765,7 @@ static void draw_page(void)
+         if(page==PG_FILTER||page==PG_FENV||page==PG_FMOD){first=0;last=2;idx=page==PG_FILTER?0:page==PG_FENV?1:2;}
+         if(page==PG_MACRO||page==PG_CENV){first=0;last=1;idx=page==PG_CENV;}
+         if(page>=PG_OS1 && page<=PG_MONO){first=PG_OS1;last=PG_MONO;idx=page-first;}
+-        if(page>=PG_CH&&page<=PG_CH3){first=0;last=2;idx=page-PG_CH;}
++        if(page>=PG_CH&&page<=PG_HARM){first=0;last=3;idx=page-PG_CH;}
+         if(page>=PG_PARTS){first=0;last=3;idx=page-PG_PARTS;}
+         if(page==PG_ARP||page==PG_STRUM){first=0;last=1;idx=page==PG_STRUM;}
+         if(page==PG_LFO||page==PG_LFO2||page==PG_MATRIX){first=0;last=2;idx=page==PG_LFO?0:page==PG_LFO2?1:2;}

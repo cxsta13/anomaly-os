@@ -1,9 +1,17 @@
-# ANOMALY OS · FM1 0.23.0-test
+# ANOMALY OS · FM1 0.24.0-test
 
 Versão experimental para FM1. No computador, abra o HTML e clique em Ativar áudio. O .rfm1 é para RemoteFM1. Apenas o .fwsc gerado pela compilação física é instalável.
+## Novidades da 0.24.0
+
+- REEL ganha WARMTH no K1. Removemos a camada de estalos, chiado e o zumbido contínuo de RADIO. Os osciladores de serra e pulso usam tabelas com menos harmônicos nas notas agudas.
+- Aperte GLO duas vezes para CHARACTER. AGE, WOW, FLUTTER e MIX atuam na saída estéreo sem gerar ruído. MIX inicia em zero.
+- SEL → KEYS inclui menor harmônica, menor melódica ascendente, frígio, frígio dominante, mixolídio e lídio.
+- Com CHORD ativo, repita EDIT + ARP até HARMONY. SAVED usa o banco gravado. TRIAD, 7, 9, 11 e 13 geram acordes temporários nos sete gatilhos a partir de escalas de sete notas. Para as extensões acima da sétima usamos fundamental, terça, sétima e a extensão. INV escolhe a inversão, VOICING alterna CLOSE, OPEN e DROP 2, e LEADING aproxima cada voz da anterior por oitavas. HUMAN em CHORD PLAY varia intensidade e tempo.
+- O FM1 consulta a fila MIDI durante o desenho da tela. No STRUM externo a janela inicial de agrupamento passou de 18 para 5 ms. Para avaliar a latência, use a saída direta, ataque curto, STRUM e ARP desligados.
+
 ## Escalas e resposta
 
-Em SEL → KEYS, selecione ROOT e SCALE. Com F e MINOR, as brancas C D E F G A B tocam F G Ab Bb C Db Eb. CHROM mantém as notas originais. Em CH+LEAD os sete gatilhos F–B continuam cromáticos. O Dó seguinte inicia a escala do solo. As pretas ficam silenciosas no solo. A gravação dos acordes continua cromática.
+Em SEL → KEYS, selecione ROOT e SCALE. Com F e MINOR, as brancas C D E F G A B tocam F G Ab Bb C Db Eb. CHROM mantém as notas originais. Em CH+LEAD os sete gatilhos F–B continuam cromáticos. O Dó seguinte inicia a escala do solo. As pretas repetem a branca imediatamente inferior no solo. Soltar uma tecla mantém o som enquanto a outra estiver pressionada. A gravação dos acordes continua cromática.
 
 O FM1 agora tem 15 engines. MAMMOTH ocupa a antiga posição de SPRING. O firmware verifica teclas e MIDI depois do desenho, durante envios longos ao LCD e depois de preparar o próximo quadro. A latência física ainda precisa ser medida.
 

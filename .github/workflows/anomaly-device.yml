@@ -21,6 +21,7 @@ jobs:
           test "$(git -C h1 rev-parse HEAD)" = d239dbf2133ad75c9c4cc6168c5a1ed64f959977
           git -C h1 submodule update --init --recursive
           git -C h1 apply ../anomaly/h1.patch
+          git -C h1 apply ../anomaly/fm1-024.patch
           rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
       - name: Install build dependencies
         run: |
@@ -46,10 +47,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p release
-          (cd h1 && ./build.sh --release 0.23.0-test) 2>&1 | tee release/build-native.log
+          (cd h1 && ./build.sh --release 0.24.0-test) 2>&1 | tee release/build-native.log
           echo "240x240 indexed 4bpp rANS" > release/art-resolution.txt
-          test -s h1/app/build/anomaly-0.23.0-test.fwsc
-          cp h1/app/build/anomaly-0.23.0-test.fwsc release/
+          test -s h1/app/build/anomaly-0.24.0-test.fwsc
+          cp h1/app/build/anomaly-0.24.0-test.fwsc release/
           cp h1/app/build/anomaly.bin release/anomaly-app.bin
           cp h1/app/build/firmware.json release/
           cp h1/LICENSE release/H1-LICENSE.txt
@@ -75,7 +76,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.23.0-FM1-test
+          name: ANOMALY-0.24.0-FM1-test
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

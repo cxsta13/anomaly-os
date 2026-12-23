@@ -15,16 +15,17 @@ jobs:
           git clone --depth 1 --branch v0.4.0 https://github.com/jakehandy/h1.git h1
           test "$(git -C h1 rev-parse HEAD)" = d239dbf2133ad75c9c4cc6168c5a1ed64f959977
           git -C h1 apply ../anomaly/h1.patch
+          git -C h1 apply ../anomaly/fm1-024.patch
           rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
       - name: Compile firmware
         run: |
           clang --version
           cd h1
-          sh tools/build_rfm1.sh 0.23.0-test
-          mv dist/anomaly-0.6.0-vintage.rfm1 dist/anomaly-0.23.0-test.rfm1
+          sh tools/build_rfm1.sh 0.24.0-test
+          mv dist/anomaly-0.6.0-vintage.rfm1 dist/anomaly-0.24.0-test.rfm1
       - name: Test every algorithm on WebAssembly
-        run: node anomaly/test-wasm.js h1/dist/anomaly-0.23.0-test.rfm1
-      - run: node anomaly/test-parts-wasm.js h1/dist/anomaly-0.23.0-test.rfm1
+        run: node anomaly/test-wasm.js h1/dist/anomaly-0.24.0-test.rfm1
+      - run: node anomaly/test-parts-wasm.js h1/dist/anomaly-0.24.0-test.rfm1
       - name: Test native synth
         run: |
           cd h1
@@ -33,7 +34,7 @@ jobs:
       - name: Package PC and RemoteFM1
         run: |
           mkdir -p release
-          cp h1/dist/anomaly-0.23.0-test.rfm1 release/
+          cp h1/dist/anomaly-0.24.0-test.rfm1 release/
           cp h1/LICENSE release/H1-LICENSE.txt
           cp h1/docs/SAMPLES.md release/H1-SAMPLE-CREDITS.md
           cp anomaly/README.md release/README.md
@@ -41,16 +42,16 @@ jobs:
           import base64,pathlib
           r=pathlib.Path('release')
           tpl=pathlib.Path('anomaly/player.html').read_text()
-          (r/'ANOMALY-0.23.0-test.html').write_text(tpl.replace('__WASM_BASE64__',base64.b64encode((r/'anomaly-0.23.0-test.rfm1').read_bytes()).decode()))
+          (r/'ANOMALY-0.24.0-test.html').write_text(tpl.replace('__WASM_BASE64__',base64.b64encode((r/'anomaly-0.24.0-test.rfm1').read_bytes()).decode()))
           PY
           (cd release && node ../anomaly/test-010.js)
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.23.0-GFX
+          name: ANOMALY-0.24.0-GFX
           path: release/
           if-no-files-found: error
       - name: Check compatibility with RemoteFM1's wasm3 interpreter
         run: |
           git clone --depth 1 --branch v0.5.0 https://github.com/wasm3/wasm3.git /tmp/wasm3
           cc -O2 -I/tmp/wasm3/source /tmp/wasm3/source/m3_{bind,code,compile,core,emit,env,exec,function,info,module,parse}.c anomaly/test-wasm3.c -lm -o /tmp/wasm3-test
-          /tmp/wasm3-test h1/dist/anomaly-0.23.0-test.rfm1
+          /tmp/wasm3-test h1/dist/anomaly-0.24.0-test.rfm1
