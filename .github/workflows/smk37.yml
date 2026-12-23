@@ -1,7 +1,7 @@
 name: ANOMALY SMK-37 Pro
 on:
   push:
-    branches: [h1-vintage]
+    branches: [smk37-pro]
     paths:
       - '.github/workflows/smk37.yml'
       - 'smk37/**'

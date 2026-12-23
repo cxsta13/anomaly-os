@@ -1,7 +1,7 @@
 const fs=require("fs"),assert=require("assert");
 (async()=>{
-const wasm=fs.readFileSync('anomaly-0.22.0-test.rfm1');
-assert(fs.readFileSync('ANOMALY-0.22.0-test.html','utf8').includes(wasm.toString('base64')));
+const wasm=fs.readFileSync('anomaly-0.23.0-test.rfm1');
+assert(fs.readFileSync('ANOMALY-0.23.0-test.html','utf8').includes(wasm.toString('base64')));
 let {instance:{exports:e}}=await WebAssembly.instantiate(wasm,{}),v=new DataView(e.memory.buffer),p=v.getUint32(e.rfm1_get(6)+e.rfm1_layout(30),true);
 e.rfm1_flash_stage(0,0);e.rfm1_init(0);let ctl=e.rfm1_alloc(76),buf=e.rfm1_alloc(512),ms=0;
 function step(n){for(let i=0;i<n;i++){e.rfm1_tick(ms+=5);e.rfm1_audio(buf,128);if(i%6==0)e.rfm1_frame()}}
@@ -29,10 +29,10 @@ chaos();const main=page('CHAOS');assert.equal(main,'AMOUNT SPEED SMOOTH RANDOM')
 chaos();assert.equal(page('CHAOS again'),main);press(6)
 const led=()=>v.getUint8(p+e.rfm1_layout(9)+7*4+1);
 assert(!led());buttons(11);assert(led(),'REC LED should follow press');buttons();assert(!led(),'REC latched')
-press(0);assert.equal(bounds(3)[1],3);['OFF','TUBE','FUZZ','FOLD'].forEach((name,i)=>{verify(3,i);assert.equal(control(3)[2],name)});verify(3,0);press(0);page('MOTION');
-assert.equal(bounds(3)[1],4);
-['OFF','CHORUS','FLANGER','VIBRATO','TREMOLO'].forEach((name,i)=>{verify(3,i);assert.equal(control(3)[2],name)})
-page('TREMOLO');verify(3,0);press(6)
+press(0);assert.equal(bounds(3)[1],1);['OFF','TAPE'].forEach((name,i)=>{verify(3,i);assert.equal(control(3)[2],name)});verify(3,0);press(0);page('MOTION');
+assert.equal(bounds(3)[1],2);
+['OFF','CHORUS','BIT CRUSH'].forEach((name,i)=>{verify(3,i);assert.equal(control(3)[2],name)})
+page('BIT CRUSH');verify(3,0);press(6)
 press(3);press(3);press(3);page('MATRIX');verify(4,17);assert.match(control(4)[2],/CUT|FREQ/);verify(4,18);assert.match(control(4)[2],/RES/);press(6)
 set(1,12);set(2,2);step(30);page('TEST TONE');assert.deepEqual(bounds(3),[20,20000])
 for(const hz of [20,21,1023,1024,19999,20000])verify(3,hz)

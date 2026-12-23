@@ -26,6 +26,15 @@ int main(int argc,char**argv){
  midi(60,1);midi(65,1);assert(count(13)==1&&note(13,60));midi(60,0);assert(note(13,65));midi(65,0);
  tap(H1_BTN_SEL);tap(H1_BTN_SEL);k(0,0);k(1,0);tap(H1_BTN_HOME);
  h1_control_set(H1_ENC_ALGO,3);run(30);
+ tap(H1_BTN_SEL);k(0,5);k(1,2);
+ int white[]={60,62,64,65,67,69,71,72},fm[]={65,67,68,70,72,73,75,77};
+ for(int i=0;i<8;i++){
+   midi(white[i],1);assert(note(3,fm[i]));midi(white[i],0);assert(!count(3));
+ }
+ midi(61,1);assert(!count(3));midi(61,0);
+ key(7,1);assert(note(3,65));k(0,3);key(7,0);assert(!count(3));
+ midi(60,1);assert(note(3,63));k(1,0);midi(60,0);assert(!count(3));
+ k(0,0);tap(H1_BTN_HOME);
  modes(PERF_LAYER);k(3,13);assert(perf_inst[0]==3 && perf_inst[1]==13);
  if(argc>1)ppm("PARTS.ppm");
  h1_encoder(H1_ENC_SELECT,1);run(5);assert(h1_page()==PG_PMIX);
@@ -34,7 +43,12 @@ int main(int argc,char**argv){
  h1_encoder(H1_ENC_SELECT,1);run(5);assert(h1_page()==PG_PTUNE);
  if(argc>1)ppm("PART-TUNE.ppm");
  k(2,71);k(3,3);tap(H1_BTN_HOME);
- tap(H1_BTN_FX);k(0,1);combo(H1_BTN_SAVE);k(0,2);assert(st.rack[3][0][0]==1 && st.rack[13][0][0]==2);combo(H1_BTN_SAVE);tap(H1_BTN_HOME);
+ tap(H1_BTN_FX);k(0,1);combo(H1_BTN_SAVE);k(0,0);
+ assert(st.rack[3][0][0]==1 && st.rack[13][0][0]==0);
+ tap(H1_BTN_FX);k(0,2);k(1,8);k(2,44);k(3,75);
+ assert(st.rack[13][1][1]==8 && st.rack[13][1][2]==44 && st.rack[13][1][3]==75);
+ assert(st.rack[3][1][0]==0);
+ k(0,1);assert(st.rack[13][1][3]<=1);k(0,0);combo(H1_BTN_SAVE);tap(H1_BTN_HOME);
  int a=KNOBS_NOW(3)[1],b=KNOBS_NOW(13)[1];
  for(int i=0;i<4;i++)midi(60+i*3,1);
  assert(count(3)==4 && count(13)==4);
@@ -53,6 +67,12 @@ int main(int argc,char**argv){
  k(2,1);k(3,1);for(int i=0;i<4;i++){midi(50+i*3,1);midi(50+i*3,0);}tap(H1_BTN_SAVE);
  tap(H1_BTN_HOME);tap(H1_BTN_PLAY);key(0,1);key(0,0);
  assert(count(3)==4&&count(13)==0);
+ tap(H1_BTN_SEL);k(0,5);k(1,2);
+ key(7,1);assert(note(13,65)&&note(3,48));key(7,0);
+ midi(64,1);assert(note(13,68));k(0,2);midi(64,0);assert(!count(13));
+ midi(54,1);midi(54,0);assert(note(3,50)&&!note(3,48));
+ key(0,1);key(0,0);assert(note(3,48));
+ k(0,0);k(1,0);tap(H1_BTN_HOME);
  key(7,1);assert(note(13,60));key(9,1);assert(count(13)==1&&note(13,62));
  key(9,0);assert(note(13,60)&&count(13)==1);
  combo(H1_BTN_SAVE);assert(st.inst==13&&count(3)==4&&note(13,60));k(2,85);
@@ -60,11 +80,11 @@ int main(int argc,char**argv){
  key(1,1);key(1,0);assert(note(3,50)&&!note(3,48)&&note(13,60));
  key(7,0);assert(!count(13));key(7,1);assert(note(13,72));
  tap(H1_BTN_PLAY);assert(!count(3)&&note(13,72));key(7,0);assert(!count(13));
- modes(PERF_LAYER);h1_control_set(H1_ENC_ALGO,15);run(10);assert(st.inst==15);
+ modes(PERF_LAYER);h1_control_set(H1_ENC_ALGO,MAM);run(10);assert(st.inst==MAM);
  for(int i=0;i<4;i++)midi(60+i*3,1);
- assert(count(15)==1&&count(13)==4);
- for(int i=0;i<4;i++)midi(60+i*3,0);assert(!count(15)&&!count(13));
- modes(PERF_SINGLE);assert(st.inst==15);midi(48,1);midi(52,1);assert(count(15)==1);midi(52,0);assert(note(15,48));midi(48,0);
+ assert(count(MAM)==1&&count(13)==4);
+ for(int i=0;i<4;i++)midi(60+i*3,0);assert(!count(MAM)&&!count(13));
+ modes(PERF_SINGLE);assert(st.inst==MAM);midi(48,1);midi(52,1);assert(count(MAM)==1);midi(52,0);assert(note(MAM,48));midi(48,0);
  puts("PARTS: layer 4+4, A/B live edit + envelope + chaos, 4-note chord learn, mono lead fallback, fixed triggers & OCT, hold, MAMMOTH mono OK");
  return 0;
 }
