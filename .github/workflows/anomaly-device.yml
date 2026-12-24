@@ -22,6 +22,7 @@ jobs:
           git -C h1 submodule update --init --recursive
           git -C h1 apply ../anomaly/h1.patch
           git -C h1 apply ../anomaly/fm1-024.patch
+          python3 anomaly/battery.py h1
           rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
       - name: Install build dependencies
         run: |
@@ -47,10 +48,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p release
-          (cd h1 && ./build.sh --release 0.24.0-test) 2>&1 | tee release/build-native.log
+          (cd h1 && ./build.sh --release 0.24.1-test) 2>&1 | tee release/build-native.log
           echo "240x240 indexed 4bpp rANS" > release/art-resolution.txt
-          test -s h1/app/build/anomaly-0.24.0-test.fwsc
-          cp h1/app/build/anomaly-0.24.0-test.fwsc release/
+          test -s h1/app/build/anomaly-0.24.1-test.fwsc
+          cp h1/app/build/anomaly-0.24.1-test.fwsc release/
           cp h1/app/build/anomaly.bin release/anomaly-app.bin
           cp h1/app/build/firmware.json release/
           cp h1/LICENSE release/H1-LICENSE.txt
@@ -66,7 +67,7 @@ jobs:
           /tmp/chords
           cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/test-mono.c -o /tmp/mono
           /tmp/mono
-          for t in test-parts test-pairs test-fx test-system test-space; do
+          for t in test-battery test-parts test-pairs test-fx test-system test-space; do
             cc -O2 -std=c99 -Ih1/core h1/core/*.c anomaly/$t.c -o /tmp/$t
             /tmp/$t
           done

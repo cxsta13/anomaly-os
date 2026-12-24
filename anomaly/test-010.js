@@ -1,7 +1,7 @@
 const fs=require("fs"),assert=require("assert");
 (async()=>{
-const wasm=fs.readFileSync('anomaly-0.24.0-test.rfm1');
-assert(fs.readFileSync('ANOMALY-0.24.0-test.html','utf8').includes(wasm.toString('base64')));
+const wasm=fs.readFileSync('anomaly-0.24.1-test.rfm1');
+assert(fs.readFileSync('ANOMALY-0.24.1-test.html','utf8').includes(wasm.toString('base64')));
 let {instance:{exports:e}}=await WebAssembly.instantiate(wasm,{}),v=new DataView(e.memory.buffer),p=v.getUint32(e.rfm1_get(6)+e.rfm1_layout(30),true);
 e.rfm1_flash_stage(0,0);e.rfm1_init(0);let ctl=e.rfm1_alloc(76),buf=e.rfm1_alloc(512),ms=0;
 function step(n){for(let i=0;i<n;i++){e.rfm1_tick(ms+=5);e.rfm1_audio(buf,128);if(i%6==0)e.rfm1_frame()}}

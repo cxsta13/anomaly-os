@@ -1,6 +1,12 @@
-# ANOMALY OS · FM1 0.24.0-test
+# ANOMALY OS · FM1 0.24.1-test
 
 Versão experimental para FM1. No computador, abra o HTML e clique em Ativar áudio. O .rfm1 é para RemoteFM1. Apenas o .fwsc gerado pela compilação física é instalável.
+## Bateria no FM1 · 0.24.1
+
+Toque e solte HOME para ver a bateria no rodapé por cerca de 2,5 segundos. Segurar HOME mantém HUSH. USB indica conexão USB ativa. BAT -- indica que ainda não há leitura. O simulador não mede a bateria.
+
+A porcentagem é uma estimativa linear baseada nos três limites das barras do FM1 (531, 561 e 591 correspondem a 25%, 50% e 75%). Pode variar com o consumo e a alimentação externa.
+
 ## Novidades da 0.24.0
 
 - REEL ganha WARMTH no K1. Removemos a camada de estalos, chiado e o zumbido contínuo de RADIO. Os osciladores de serra e pulso usam tabelas com menos harmônicos nas notas agudas.
