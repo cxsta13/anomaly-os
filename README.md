@@ -1,6 +1,15 @@
-# ANOMALY OS · FM1 0.24.1-test
+# ANOMALY OS · FM1 0.25.0-test
 
 Versão experimental para FM1. No computador, abra o HTML e clique em Ativar áudio. O .rfm1 é para RemoteFM1. Apenas o .fwsc gerado pela compilação física é instalável.
+## FM1 0.25.0
+
+- SEL duas vezes abre VOICE. KEY VEL fixa a velocidade do painel e regula o máximo do MIDI externo proporcionalmente (127 mantém a dinâmica original). TRANSP soma até ±12 semitons após a escala, inclusive na reprodução de acordes, sem deslocar os disparadores F–B. O banco mantém sua velocidade própria e a transposição de CHORD é adicional.
+- Ordem de navegação em SINGLE, LAYER e CH+LEAD — REEL, ORACLE, CHROME, MUTANT, PARADOX, ATOM, PLASMA, PHANTOM, ORBIT, MAMMOTH, MELTDOWN, DOCTOR, VENOM, DUB SIREN e ANOMALY. Em A/B, a seleção pula combinações incompatíveis.
+- GLO duas vezes abre CHARACTER. AGE controla saturação e perda de brilho, WOW a oscilação lenta e FLUTTER a instabilidade rápida. MIX dosa o efeito e começa zerado. Experimente 40, 35, 20 e 80.
+- Em SEL → MIDI, BEND define de 0 a 24 semitons em cada direção (0 desliga, padrão 2). WHEEL habilita CC1. Em MIDI 2, BEND escolhe a parte.
+- Pressione SEL outra vez para MOD WHEEL. TARGET seleciona vibrato, K1–K4, filtro, echo, reverb ou matriz. DEPTH controla a intensidade. RATE ajusta o vibrato de 2 a 8 Hz. PART seleciona AUTO, A, B ou BOTH. AUTO controla as duas partes em LAYER e só o solo em CH+LEAD. Os canais configurados em MIDI 2 continuam valendo. Para controle de filtro e efeitos, ligue o bloco correspondente. A matriz continua recebendo CC1.
+- O vibrato inicial usa 5,2 Hz e 35 cents na posição máxima. O CC121 recentraliza o bend e zera a modulação do canal.
+
 ## Bateria no FM1 · 0.24.1
 
 Toque e solte HOME para ver a bateria no rodapé por cerca de 2,5 segundos. Segurar HOME mantém HUSH. USB indica conexão USB ativa. BAT -- indica que ainda não há leitura. O simulador não mede a bateria.
@@ -35,7 +44,7 @@ O FM1 agora tem 15 engines. MAMMOTH ocupa a antiga posição de SPRING. O firmwa
 
 ## Controles de palco
 
-- SEL percorre KEYS, VOICE, MIDI e MIDI 2. KEYS ajusta ROOT, SCALE, GLIDE e TIME. VOICE escolhe mono/poli, prioridade, velocidade e transposição. MAMMOTH permanece mono.
+- SEL percorre KEYS, VOICE, MIDI, MIDI 2 e MOD WHEEL. KEYS ajusta ROOT, SCALE, GLIDE e TIME. VOICE escolhe mono/poli, prioridade, velocidade e transposição. MAMMOTH permanece mono.
 - MIDI configura canal geral, bend, wheel e pedal. Em MIDI 2 escolha canais A/B e destinos do bend e pedal. Para testar LAYER com dois controladores, deixe o geral em ALL e use A=1, B=2. Canais individuais disparam as partes diretamente, sem ARP ou STRUM. Deixe ambos em ALL para tocar as duas juntas.
 - Segure TAP para PARTS. EDIT + TAP alterna a parte editada. PLAY curto mantém Hold. Segure PLAY para PART MIX (volume e pan A/B) e segure novamente para LIVE MIX (mute/solo, fade e troca de engines). O centro do fade mantém as duas partes. A troca é bloqueada se colocar uma engine mono nos acordes.
 - Segure ARP para CHORD. Teste acordes de até quatro notas em F–B e um solo acima. OCT muda as próximas notas do solo e mantém os gatilhos.

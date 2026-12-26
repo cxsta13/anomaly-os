@@ -1,0 +1,481 @@
+diff --git a/core/internal.h b/core/internal.h
+index 3aa7f41..5729b8d 100644
+--- a/core/internal.h
++++ b/core/internal.h
+@@ -278,7 +278,7 @@ int eng_perf_mode(void);
+ static inline int part_ok(uint32_t p) { return PART_SOME(p) && PART_ALGO(p) < NALGOS(PART_INST(p)); }
+ 
+ /* ---- settings pages ------------------------------------------------------------------- */
+-enum { PG_HOME, PG_MIDI2, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, PG_STRUM, PG_LFO2, PG_MATRIX, PG_FILTER, PG_FENV, PG_FMOD, PG_CENV, PG_OS1, PG_OS2, PG_OS3, PG_MENV, PG_ANALOG, PG_MONO, PG_CH, PG_CH2, PG_CH3, PG_HARM, PG_CHAR, PG_PARTS, PG_PMIX, PG_PTUNE, PG_MIXCTL, NPAGE };
++enum { PG_HOME, PG_MIDI2, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MACRO, PG_SYNC, PG_COLOR, PG_MOTION, PG_ECHO, PG_VERB, PG_STRUM, PG_LFO2, PG_MATRIX, PG_FILTER, PG_FENV, PG_FMOD, PG_CENV, PG_OS1, PG_OS2, PG_OS3, PG_MENV, PG_ANALOG, PG_MONO, PG_CH, PG_CH2, PG_CH3, PG_HARM, PG_CHAR, PG_WHEELS, PG_PARTS, PG_PMIX, PG_PTUNE, PG_MIXCTL, NPAGE };
+ #define PG_BUTTONS PG_MIDI       /* the pages from here on have no button: SELECT goes on to them from SEQ */
+ 
+ /* The MIDI and SETUP pages' settings (0.3.1): each 0 as it was before them. Saved packed in H1State.rsv, so
+@@ -384,7 +384,8 @@ void eng_mout3(uint8_t status, uint8_t d1, uint8_t d2);   /* MIDI out, on MIDI's
+ int eng_silent(void);
+ void eng_load(int pct);
+ int eng_vcap(void);
+-extern volatile f32 eng_bend, eng_wheel;         /* MIDI in: the pitch bend in semitones, the mod wheel 0..1 */
++extern uint8_t wheels[4],bend_range;
++extern volatile f32 bend_in[2],wheel_in[2];         /* MIDI in: the pitch bend in semitones, the mod wheel 0..1 */
+ void eng_two_cores(int (*run)(void (*fn)(uint32_t), uint32_t arg), int (*wait)(void));
+ int eng_seq_has(int inst);                       /* main loop: something recorded was played on this instrument */
+ extern Voice voices[NVOICE];
+diff --git a/core/synth.c b/core/synth.c
+index 7900a93..e86537b 100644
+--- a/core/synth.c
++++ b/core/synth.c
+@@ -141,35 +141,54 @@ static void mout(int on, int note, int vel)
+         eng_mout3(on ? 0x90u : 0x80u, (uint8_t)note, (uint8_t)(on ? iclamp(vel, 1, 127) : 0));
+ }
+ 
+-/* Common stereo tape path. No noise source. */
++/* One stereo transport: vary head position, never sum two differently
++ * delayed copies. MIX scales pitch excursion as well as tape colour. */
++static struct {
++    f32 ring[2][256],bass[2],loss[2],head[2],control[4],ph[5],delay;
++    unsigned w;
++} tape;
++static inline f32 cassette_read(int c,f32 delay){
++    int k=(int)delay;
++    unsigned i=tape.w-k;
++    f32 f=delay-k,*b=tape.ring[c],a=b[i&255],z=b[(i-1)&255];
++    if(!k)return a+(z-a)*f;
++    f32 p=b[(i+1)&255],q=b[(i-2)&255];
++    return a+.5f*f*(z-p+f*(2*p-5*a+4*z-q+f*(3*(a-z)+q-p)));
++}
+ static void character_run(f32 *l,f32 *r){
+-    static f32 ring[2][256],lp[2],slow,fast,mix;
+-    static unsigned w,filled;
+-    f32 age=.01f*character[0],wow=.01f*character[1],flutter=.01f*character[2];
+-    f32 wet=.01f*character[3];
+-    if(!wet && mix<.00001f){filled=0;return;}
++    static const f32 hz[5]={.39f,.83f,.137f,6.3f,11.7f};
++    f32 *v=tape.control,*p=tape.ph;
++    if(!character[3]&&v[3]<.00001f&&tape.delay<.0001f)return;
++    for(int j=0;j<4;j++)v[j]+=.032f*(character[j]*.01f-v[j]);
++    for(int j=0;j<5;j++)p[j]=fractf(p[j]+hz[j]*CTRL*ISR);
++    f32 drift=tsin(p[2]),sway=tsin(p[0]+.17f*drift);
++    f32 slow=.58f*sway+.25f*tsin(p[1]+.085f*sway)+.17f*drift;
++    f32 fast=.67f*tsin(p[3]+.21f*sway)+.33f*tsin(p[4]+.3f*drift);
++    f32 wow=v[1]*v[1],flutter=v[2]*v[2],age=v[0],mix=v[3];
++    f32 goal=mix*(wow*(57+54*slow)+flutter*(3.5f+3.2f*fast));
++    f32 inc=clampf((goal-tape.delay)/CTRL,-.012f,.012f);
++    f32 g=1+age*2.6f, trim=1/(1+age*1.5f),cut=1-.79f*age;
+     for(int i=0;i<CTRL;i++){
+-        slow=fractf(slow+.49f*ISR);fast=fractf(fast+5.7f*ISR);
+-        f32 d=1.f+wow*(48.f+47.f*tsin(slow))+flutter*(3.f+2.9f*tsin(fast));
+-        int k=(int)d;
+-        mix+=.002f*((filled>110?wet:0)-mix);
++        tape.delay=clampf(tape.delay+inc,0,120);
+         for(int c=0;c<2;c++){
+             f32 *x=(c?r:l)+i;
+-            ring[c][w&255]=*x;
+-            f32 a=ring[c][(w-k)&255];
+-            a+=(ring[c][(w-k-1)&255]-a)*(d-k);
+-            if(!wow&&!flutter)a=*x;
+-            lp[c]+=(1.f-.84f*age)*(a-lp[c]);
+-            f32 y=lp[c]+age*(softclip(lp[c]*(1.f+3.f*age))/(1.f+age)-lp[c]);
+-            *x+=mix*(y-*x);
++            tape.ring[c][tape.w&255]=*x;
++            f32 a=cassette_read(c,tape.delay);
++            tape.bass[c]+=.021f*(a-tape.bass[c]);
++            f32 hot=a+.18f*age*tape.bass[c];
++            f32 colour=hot+age*(softclip(g*hot)*trim-hot);
++            tape.loss[c]+=cut*(colour-tape.loss[c]);
++            tape.head[c]+=cut*(tape.loss[c]-tape.head[c]);
++            *x=a+mix*(tape.head[c]-a);
+         }
+-        w++;if(filled<112)filled++;
++        tape.w++;
+     }
+ }
+ f32 osc_bank[6][1025] H1_POOL;
+ uint8_t character[4];
+ void dsp_init(void)
+ {
++    for(unsigned n=0;n<sizeof tape;n++)((uint8_t*)&tape)[n]=0;
+     int i;
+     for (i = 0; i <= SIN_N; i++)
+         sin_tab[i] = sin_turns((f32)i / (f32)SIN_N);
+@@ -249,7 +268,24 @@ static const Blk *lay_set(int part, int lay);
+  * a moment, fewer voices may sound at once (a new note takes over the oldest, and what is letting go dies
+  * away quicker); back under 60 %, they come back one at a time. Four instruments layered on a loop could
+  * take more than the block and crackle (#66). Without a port that tells it, it never steps in. */
+-volatile f32 eng_bend, eng_wheel;
++volatile f32 bend_in[2],wheel_in[2];
++static f32 bent[2],wheel[2],vib_phase;
++static int wheel_route(int mask,int role){
++    if(!audio_mode)return 1;
++    if(mask)return (mask>>role)&1;
++    return audio_mode!=PERF_CHORD||role;
++}
++static void wheel_tick(f32 dt){
++    vib_phase=fractf(vib_phase+dt*.1f*wheels[2]);
++    for(int j=0;j<2;j++){
++        f32 pitch=wheel_route(routing[2],j)?bend_in[j]*bend_range:0;
++        f32 depth=wheel_route(wheels[3],j)?wheel_in[j]:0;
++        bent[j]+=.38f*(pitch-bent[j]);
++        wheel[j]+=.14f*(depth-wheel[j]);
++        if(absf(pitch-bent[j])<.0001f)bent[j]=pitch;
++        if(absf(depth-wheel[j])<.00001f)wheel[j]=depth;
++    }
++}
+ static volatile int vcap = NVOICE;
+ static int fast_rel;
+ static f32 load_s;
+@@ -1724,8 +1760,6 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
+     default: lfo = tsin(lf->ph); break;
+     }
+     depth = sat((f32)lfo_p[2] * 0.01f + amount);
+-    if (live)                                    /* MIDI's mod wheel: more of the LFO (on PITCH, a vibrato) */
+-        depth = minf(1.0f, depth + eng_wheel * 0.35f);
+     target = lfo_p[3];
+     if (live)
+         lfo_out = lfo * depth;
+@@ -1734,7 +1768,7 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
+     m->kmod_k = -1;
+     m->kmod = 0.0f;
+     m->lfo = lfo;
+-    m->bend = ((f32)st.glo[2] - 50.0f) * 0.01f + (live ? eng_bend : 0.0f);
++    m->bend = ((f32)st.glo[2] - 50.0f) * 0.01f;
+     if (target == 0)
+         m->bend += lfo * depth * depth * 12.0f;
+     else if (target <= 4) {
+@@ -1777,7 +1811,15 @@ static void inst_touch(int i)
+     if(r->m.kmod_k>=0)add[r->m.kmod_k]+=r->m.kmod;
+     if(i==cur_i||(audio_mode&&i==audio_inst[1]))for(k=0;k<8;k++)fxmods[part_role(i)][k]=0;
+     r->filter_mod[0]=r->filter_mod[1]=0;
+-    f32 src[7]={0,r->m.lfo,other.lfo,0,0,eng_wheel,(macro_down&&(!audio_mode||(perf_chaos_mask&(1u<<part_role(i)))))?1.f:0.f};
++    int wr=part_role(i);
++    f32 mod=wheel[wr]*wheels[1]*.01f;
++    r->m.bend+=bent[wr];
++    int target=wheels[0];
++    if(!target)r->m.bend+=tsin(vib_phase)*mod;
++    else if(target<=4)add[target-1]+=mod;
++    else if(target==5)r->filter_mod[0]+=mod;
++    else if(target==6||target==7)fxmods[wr][target-2]+=mod;
++    f32 src[7]={0,r->m.lfo,other.lfo,0,0,target==8?mod:wheel[wr],(macro_down&&(!audio_mode||(perf_chaos_mask&(1u<<part_role(i)))))?1.f:0.f};
+     for(k=0;k<NVOICE;k++)if(voices[k].stage&&PART_INST(voices[k].part)==i){
+         src[3]=maxf(src[3],voices[k].env);src[4]=maxf(src[4],voices[k].vamp);
+     }
+@@ -1797,9 +1839,6 @@ static void inst_touch(int i)
+     chaos_step(r,i);
+     for (k = 0; k < 4; k++)
+         r->knob_s[k] += (sat((f32)kn[k] * 0.01f) - r->knob_s[k]) * 0.06f;
+-    if(audio_mode&&routing[2]&&(i==audio_inst[0]||i==audio_inst[1])){
+-       int role=part_role(i);r->m.bend+=eng_bend*((!!(routing[2]&(1<<role)))-(audio_mode==PERF_LAYER||role));
+-    }
+     r->b.bend = r->m.bend + (audio_mode&&i==audio_inst[1]?((int)perf_tune[2]-50)*.01f:0);
+     r->b.sr = SR;
+     r->b.isr = ISR;
+@@ -1976,6 +2015,7 @@ static void block(f32 *L, f32 *R)
+     int i, n, inst, lay = layers(), live;
+ 
+     blkno++;
++    wheel_tick(dt);
+     if (lay != lay_was) {                        /* LAYERS switched: what the sequencer holds, it held the other way */
+         lay_was = lay;
+         seq_release_all();
+@@ -2387,6 +2427,7 @@ SMALL void eng_init(uint32_t sample_rate)
+         SR = (f32)sample_rate;
+         ISR = 1.0f / SR;
+     }
++    vib_phase=bent[0]=bent[1]=wheel[0]=wheel[1]=0;
+     dsp_init();
+     audio_mode=PERF_SINGLE;audio_inst[0]=st.inst;audio_inst[1]=(st.inst+1)%NINST;
+     mono_count[0]=mono_count[1]=0;
+diff --git a/core/ui.c b/core/ui.c
+index 09a5bc4..8f1e750 100644
+--- a/core/ui.c
++++ b/core/ui.c
+@@ -42,7 +42,18 @@ static const char *const O_GRID[] = {"1/8", "1/16", "1/32"};
+ static const char *const O_CLICK[] = {"CLICK REC", "CLICK ON", "CLICK OFF"};
+ static const char *const O_HOLD[] = {"OFF", "ON", "ARP"};
+ static const char *const O_CHAN[] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"};
+-static const char *const O_BEND[] = {"OFF", "2", "12"};
++static const char *const wheel_targets[]={"VIBRATO","K1","K2","K3","K4","CUTOFF","ECHO","REVERB","MATRIX"};
++uint8_t wheels[4],bend_range;
++/* Keep IDs stable for presets, portraits, MIDI routing and saved data. */
++static const uint8_t engine_order[NINST]={0,10,11,5,8,2,4,3,1,6,7,13,9,12,14};
++static int position(int id){
++    for(int j=0;j<NINST;j++)if(engine_order[j]==id)return j;
++    return 0;
++}
++static int advance(int id,int d){return engine_order[(position(id)+d%NINST+NINST)%NINST];}
++static void clear_wheels(void){
++    for(int j=0;j<2;j++)bend_in[j]=wheel_in[j]=0;
++}
+ static const char *const O_ONOFF_R[] = {"ON", "OFF"};
+ static const char *const O_SCREEN[] = {"AUTO", "FAST", "SAFE"};
+ static const char *const O_LEDS[] = {"PLAYED", "CHORD", "SCALE","ROOT","OFF"};
+@@ -97,7 +108,7 @@ const PageDef pages[NPAGE] = {
+              {"RANGE", PK_INT, 4, 1, 0, 0}, {"GATE", PK_PCT, 100, 5, 0, 0}}},
+     {"RANDOM", {{"VARIATE",PK_PCT,100,0,0,0},{"MUTATE",PK_PCT,100,0,0,0},{"PROB",PK_PCT,100,0,0,0},{"DIST",PK_ENUM,2,0,0,distributions}}},
+     /* no buttons: SELECT turns on to them from SEQ (0.3.1). Every one is off, or as before, until set. */
+-    {"MIDI", {{"CHAN", PK_ENUM, 16, 0, 0, O_CHAN}, {"BEND", PK_ENUM, 2, 0, 0, O_BEND},
++    {"MIDI", {{"CHAN", PK_ENUM, 16, 0, 0, O_CHAN}, {"BEND", PK_INT, 24, 0, 0, 0},
+               {"WHEEL", PK_ENUM, 1, 0, 0, O_ONOFF}, {"PEDAL", PK_ENUM, 1, 0, 0, O_ONOFF}}},
+     {"SETUP", {{"ANIM", PK_ENUM, 1, 0, 0, O_ONOFF_R}, {"MAX VOL",PK_ENUM,8,0,0,O_MAXVOL},
+                {"SCREEN", PK_ENUM, 2, 0, 0, O_SCREEN}, {"LEDS", PK_ENUM, 4, 0, 0, O_LEDS}}},
+@@ -124,6 +135,7 @@ const PageDef pages[NPAGE] = {
+     [PG_CH]={"CHORD",{{"MODE",PK_ENUM,1,0,0,O_ONOFF},{"BANK",PK_ENUM,3,0,0,banks},{"SLOT",PK_ENUM,6,0,0,ch_names},{"LEARN",PK_ENUM,1,0,0,O_ONOFF}}},
+     [PG_CH2]={"CHORD PLAY",{{"TRANS",PK_INT,48,0,-24,0},{"STRUM",PK_INT,250,0,0,0},{"HUMAN",PK_PCT,100,0,0,0},{"HOLD",PK_ENUM,1,0,0,O_ONOFF}}},
+     [PG_HARM]={"HARMONY",{{"CHORD",PK_ENUM,5,0,0,ext},{"INV",PK_INT,3,0,0,0},{"VOICING",PK_ENUM,2,0,0,spread},{"LEADING",PK_ENUM,1,0,0,O_ONOFF}}},
++    [PG_WHEELS]={"MOD WHEEL",{{"TARGET",PK_ENUM,8,0,0,wheel_targets},{"DEPTH",PK_PCT,100,0,0,0},{"RATE",PK_INT,80,20,0,0},{"PART",PK_ENUM,3,0,0,destinations}}},
+     [PG_CHAR]={"CHARACTER",{{"AGE",PK_PCT,100,0,0,0},{"WOW",PK_PCT,100,0,0,0},{"FLUTTER",PK_PCT,100,0,0,0},{"MIX",PK_PCT,100,0,0,0}}},
+     [PG_CH3]={"CHORD SET",{{"SPLIT",PK_ENUM,4,0,0,splits},{"VEL",PK_INT,127,1,0,0},{"OUT",PK_ENUM,1,0,0,O_ONOFF},{"CLEAR",PK_ENUM,1,0,0,O_ONOFF}}},
+     [PG_CENV]={"CHAOS ENV",{{"ATTACK",PK_PCT,100,0,0,0},{"DECAY",PK_PCT,100,0,0,0},{"SUSTAIN",PK_PCT,100,0,0,0},{"RELEASE",PK_PCT,100,0,0,0}}},
+@@ -181,13 +193,14 @@ uint8_t *page_value(int pg, int i)
+     case PG_MOTION :
+         return &st.rack[ui_fx_inst()][1][i];
+     case PG_ECHO: case PG_VERB: return &st.rack[ui_fx_inst()][pg-PG_COLOR][i];
+-    case PG_MIDI: return &opt[i];
++    case PG_WHEELS:return &wheels[i];
++    case PG_MIDI: return i==OPT_BEND?&bend_range:&opt[i];
+     case PG_SETUP:return i==1?&opt[OPT_MAXVOL]:i==3?&led_mode:&opt[4+i];
+     case PG_PLAY:{
+       static uint8_t forced;
+       if(i==0&&perf_mode==PERF_CHORD){forced=perf_focus;return &forced;}
+       if(i==1&&st.inst==MAM)return &mamm[st.ip[MAM].algo][5][0];
+-      return i<2?&glide[st.inst][i+2]:&opt[8+i];}
++      return i<2?&glide[st.inst][i+2]:&opt[i==2?OPT_KEYVEL:OPT_TRANS];}
+     default: return &KNOBS_NOW(st.inst)[i];
+     }
+ }
+@@ -311,6 +324,11 @@ static APART void value_text(int pg, int i, char *out)
+ {
+     const ParamDef *p = page_param(pg, i);
+     int v = *page_value(pg, i);
++    if(pg==PG_MIDI&&i==OPT_BEND){if(v)put_s(put_i(out,v)," ST");else put_s(out,"OFF");return;}
++    if(pg==PG_WHEELS&&i==2){
++        if(wheels[0]){put_s(out,"--");return;}
++        put_s(put_i(put_s(put_i(out,v/10),"."),v%10)," HZ");return;
++    }
+     if(pg==PG_PARTS && i>=2){put_s(out,insts[v]->name);return;}
+     if(pg==PG_PTUNE && i==2){put_s(put_i(out,v-50)," CT");return;}
+     if(pg==PG_FILTER && i==0){put_s(put_i(out,(int)(cutoff_hz(v)+0.5f))," HZ");return;}
+@@ -401,7 +419,8 @@ static int lead_pitch(int key,int midi){
+     int anchor=midi && ch[0]?36+12*ch[8]:60;
+     int n=ch[3]?raw:scale_white(raw,anchor);
+     if(n<0)return -1;
+-    if(!midi)n+=12*st.octave+opt[OPT_TRANS]-TRANS_MID;
++    if(!midi)n+=12*st.octave;
++    if(!ch[3])n+=opt[OPT_TRANS]-TRANS_MID; /* Learn raw, transpose at playback. */
+     return n>=0 && n<=127?n:-1;
+ }
+ static int midi_event_pitch(int lane,int key,int down){
+@@ -502,7 +521,7 @@ static void ch_play(int k,int source){
+  if(n>2&&harmony[2]==2)a[n-2]-=12;
+  sort_notes(a,n);
+  for(int i=0;i<n;i++){
+-    a[i]+=ch[4]-24;
++    a[i]+=ch[4]-24+opt[OPT_TRANS]-TRANS_MID;
+     if(harmony[3]&&prev_count==n){
+        int best=a[i],score=999;
+        for(int v=a[i]-24;v<=a[i]+24;v+=12){
+@@ -591,9 +610,9 @@ static int perf_allowed(int role,int inst){
+  return inst!=perf_inst[1-role] && !(perf_mode==PERF_CHORD&&role==0&&(inst==MAM||inst==INST_DUB));
+ }
+ static void perf_select_engine(int role,int inst){
+- int old=perf_inst[role],dir=((inst-old+NINST)%NINST <= NINST/2)?1:-1;
++ int old=perf_inst[role],dir=((position(inst)-position(old)+NINST)%NINST <= NINST/2)?1:-1;
+  if(old==inst)return;
+- for(int n=0;n<NINST&&!perf_allowed(role,inst);n++)inst=(inst+dir+NINST)%NINST;
++ for(int n=0;n<NINST&&!perf_allowed(role,inst);n++)inst=advance(inst,dir);
+  if(!perf_allowed(role,inst))return;
+  perf_inst[role]=inst;
+  if(!perf_mode&&role==0){ch_quiet();st.inst=inst;eng_post(EV_INST,inst);}
+@@ -602,6 +621,7 @@ static void perf_select_engine(int role,int inst){
+ }
+ static void perf_set_mode(int mode){
+  if(mode==perf_mode)return;
++ clear_wheels();
+  ch_quiet();
+  if(!perf_mode){
+      perf_inst[0]=st.inst;
+@@ -610,7 +630,7 @@ static void perf_set_mode(int mode){
+  if(mode==PERF_SINGLE)for(int j=0;j<4;j++)for(int k=0;k<3;k++)st.matrix[j][k]=perf_matrix[perf_inst[0]][j][k];
+  perf_mode=mode;
+  if(mode==PERF_CHORD&&(perf_inst[0]==MAM||perf_inst[0]==INST_DUB))perf_inst[0]=3;
+- if(perf_inst[0]==perf_inst[1])perf_inst[1]=(perf_inst[0]+1)%NINST;
++ if(perf_inst[0]==perf_inst[1])perf_inst[1]=advance(perf_inst[0],1);
+  ch[0]=mode==PERF_CHORD;ch[3]=ch[11]=0;draft.n=0;
+  st.keys[3]=0;perf_focus_view(0,0);
+  eng_post_perf(mode,perf_inst[0],perf_inst[1]);
+@@ -619,7 +639,7 @@ static void perf_set_mode(int mode){
+ static APART void set_instrument(int i)
+ {
+     if(perf_mode){perf_select_engine(perf_focus,i);return;}
+-    perf_inst[0]=i;if(perf_inst[1]==i)perf_inst[1]=(i+1)%NINST;
++    perf_inst[0]=i;if(perf_inst[1]==i)perf_inst[1]=advance(i,1);
+     int hint = seq.mode == SEQ_LOOP && (seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_IDLE);
+     if(ch[0])ch_quiet();ch[3]=ch[11]=0;draft.n=0;
+     strum_clear(); st.inst = (uint8_t)i; if(st.ip[i].arp[0])st.strum[0]=0;
+@@ -939,6 +959,9 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
+         return;
+     }
+     uint8_t type = status & 0xF0u;
++    /* Scale before A/B routing. Preserve zero-velocity releases and light attacks. */
++    if(type==0x90u && d2)
++        d2=iclamp(((d2&127)*KEYVEL[opt[OPT_KEYVEL]]+63)/127,1,127);
+     int chan=(status&15)+1;
+     if(perf_mode&& (routing[0]||routing[1]) && (type==0x90||type==0x80)&&!ch[3]){
+         if(perf_mode==PERF_CHORD){
+@@ -956,14 +979,14 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
+     if (!(perf_mode&&(routing[0]||routing[1])) && opt[OPT_CHAN] && type >= 0x80u && type < 0xF0u && (status & 15u) != opt[OPT_CHAN] - 1u)
+         return;                                              /* MIDI page CHAN: one channel only */
+     if(perf_mode&&(routing[0]||routing[1])&&routing[0]&&routing[1]&&chan!=routing[0]&&chan!=routing[1]&&type!=0xB0)return;
+-    if (type == 0xE0u) {                                     /* pitch bend, by BEND's range */
+-        if (opt[OPT_BEND])
+-            eng_bend = (f32)((int)((d2 & 127u) << 7 | (d1 & 127u)) - 8192) * (opt[OPT_BEND] == 1 ? 2.0f : 12.0f) * (1.0f / 8192.0f);
+-        return;
+-    }
+-    if (type == 0xB0u && d1 == 1) {                          /* the mod wheel */
+-        if (opt[OPT_WHEEL])
+-            eng_wheel = (f32)(d2 & 127u) * (1.0f / 127.0f);
++    if(type==0xe0 || (type==0xb0 && (d1==1||d1==121))){
++        int value=((d2&127)<<7 | (d1&127))-8192;
++        for(int r=0;r<(perf_mode?2:1);r++){
++            if(perf_mode&&routing[r]&&routing[r]!=chan)continue;
++            if(type==0xe0)bend_in[r]=bend_range?value/(value<0?8192.f:8191.f):0;
++            else if(d1==1)wheel_in[r]=opt[OPT_WHEEL]?(d2&127)/127.f:0;
++            else bend_in[r]=wheel_in[r]=0;
++        }
+         return;
+     }
+     if (type == 0xB0u && d1 == 64) {                         /* the sustain pedal */
+@@ -980,7 +1003,7 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
+         else {strum_cancel(n,1);eng_post_note(0,n,0,1);}
+     }
+     else if (type == 0xB0u && (d1 == 123 || d1 == 120))
+-        { ch_reset(); strum_clear(); eng_post(EV_PANIC, 1); }                               /* (1: it came in over MIDI, and is not sent back) */
++        { clear_wheels(); ch_reset(); strum_clear(); eng_post(EV_PANIC, 1); }                               /* (1: it came in over MIDI, and is not sent back) */
+     else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {      /* CC 20-23: the four knobs */
+         KNOBS_NOW(st.inst)[d1 - 20] = (uint8_t)(((d2 & 127) * 100 + 63) / 127);
+         if(st.inst==INST_DUB && st.ip[st.inst].algo==2 && d1==20){test_hz=(int)(20*exp2fx((d2&127)*.07847074f)+.5f);test_revision++;}
+@@ -1184,7 +1207,7 @@ SMALL void h1_button(int btn,int down){
+         edit_combo=1;ring_t=9;btn_fired[H1_BTN_EDIT]=btn_fired[H1_BTN_SEQ]=1;open_page(PG_SEQ);return;
+     }
+     switch(btn){
+-    case H1_BTN_SEL:open_page(page==PG_KEYS?PG_PLAY:page==PG_PLAY?PG_MIDI:page==PG_MIDI?PG_MIDI2:PG_KEYS);break;
++    case H1_BTN_SEL:open_page(page==PG_KEYS?PG_PLAY:page==PG_PLAY?PG_MIDI:page==PG_MIDI?PG_MIDI2:page==PG_MIDI2?PG_WHEELS:PG_KEYS);break;
+     case H1_BTN_ENV:open_page(PG_ENV);break;
+     case H1_BTN_SAVE:
+         if(page==PG_CH&&ch[3]){ch_change(3,0);btn_fired[btn]=1;}
+@@ -1314,9 +1337,10 @@ static APART void set_param(int i, int v)
+       if(st.inst==MAM||st.inst==INST_DUB||perf_mode==PERF_CHORD)return;
+       if(*q!=v)ch_quiet();
+     }
+-    if(page==PG_MIDI2&&*q!=v){ch_quiet();eng_bend=0;}
++    if(page==PG_MIDI2&&*q!=v){ch_quiet();clear_wheels();}
+     if(page==PG_SYNC&&i==0){locked=clocks=ntap=0;}
+     if(page==PG_GLO&&i==0&&syncmenu[0]==2)return;
++    if(page==PG_PARTS && i>=2)v=engine_order[v];
+     if (v == *q)
+         return;
+     if(page==PG_MOTION && i==0){
+@@ -1334,6 +1358,7 @@ static APART void set_param(int i, int v)
+     }
+     if(page==PG_HARM){ch_quiet();*q=(uint8_t)v;return;}
+     if(page>=PG_CH&&page<=PG_CH3){ch_change(4*(page-PG_CH)+i,v);return;}
++    if(page==PG_MIDI&&i==OPT_CHAN)clear_wheels();
+     if (page == PG_MIDI && i == OPT_CHAN)
+         eng_mout3(0xB0u, 123u, 0u);              /* (what was sent on the old channel is let go there) */
+     if(page==PG_ARP&&perf_mode==PERF_CHORD){toast("USE CHORD STRUM",0,0,0,-1);return;}
+@@ -1348,9 +1373,9 @@ static APART void set_param(int i, int v)
+         if (page == PG_MIDI && i == OPT_PEDAL && !v)
+             eng_post(EV_SUSTAIN, 0);             /* (a pedal down when it was switched off lets go) */
+         if (page == PG_MIDI && i == OPT_BEND && !v)
+-            eng_bend = 0.0f;
++            bend_in[0]=bend_in[1]=0;
+         if (page == PG_MIDI && i == OPT_WHEEL && !v)
+-            eng_wheel = 0.0f;
++            wheel_in[0]=wheel_in[1]=0;
+     }
+     mark_dirty();
+ }
+@@ -1363,7 +1388,7 @@ SMALL void h1_encoder(int enc, int d)
+         return;
+     switch (enc) {
+     case H1_ENC_ALGO:
+-        set_instrument(((st.inst + d) % NINST + NINST) % NINST);
++        set_instrument(advance(st.inst,d));
+         break;
+     case H1_ENC_PRESET:
+         set_algo(st.ip[st.inst].algo + d);
+@@ -1395,7 +1420,8 @@ SMALL void h1_encoder(int enc, int d)
+             int step = p->kind == PK_ENUM || (p->kind == PK_INT && p->max - p->min < 16) ? d : accel(enc, d);
+             if (page == PG_KEYS && i == 3)
+                 step = iclamp(step, -2 * (d < 0 ? -d : d), 2 * (d < 0 ? -d : d));
+-            set_param(i, *page_value(page, i) + step);
++            if(page==PG_PARTS && i>=2)perf_select_engine(i-2,advance(perf_inst[i-2],d));
++            else set_param(i, *page_value(page, i) + step);
+         }
+         break;
+     }
+@@ -1417,7 +1443,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+     tx = d;
+     switch (enc) {
+     case H1_ENC_ALGO:
+-        v = st.inst; b = NINST - 1; nm = "ALGORITHM"; tx = insts[st.inst]->name;
++        v = position(st.inst); b = NINST - 1; nm = "ALGORITHM"; tx = insts[st.inst]->name;
+         break;
+     case H1_ENC_PRESET:
+         v = st.ip[st.inst].algo; b = NALGOS(st.inst) - 1; nm = "PRESETS"; tx = insts[st.inst]->algo[v];
+@@ -1449,7 +1475,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
+             else put_i(d, v);
+         } else {
+             const ParamDef *p = page_param(page, i);
+-            v = *page_value(page, i); a = p->min; b = p->max; nm = p->name;
++            v = *page_value(page, i); if(page==PG_PARTS&&i>=2)v=position(v); a = p->min; b = p->max; nm = p->name;
+             value_text(page, i, d);
+         }
+         break;
+@@ -1469,8 +1495,8 @@ SMALL void h1_control_set(int enc, int v)
+     switch (enc) {
+     case H1_ENC_ALGO:
+         v = iclamp(v, 0, NINST - 1);
+-        if (v != st.inst)
+-            set_instrument(v);
++        if (engine_order[v] != st.inst)
++            set_instrument(engine_order[v]);
+         break;
+     case H1_ENC_PRESET: set_algo(iclamp(v, 0, NALGOS(st.inst) - 1)); break;
+     case H1_ENC_SELECT:
+@@ -1776,7 +1802,7 @@ static void draw_page(void)
+     if((page==PG_FILTER||page==PG_FENV||page==PG_FMOD)&&!filter_cfg[st.inst][0][3])
+         g_text(13,43,"FILTER OFF",8,1,0.6f,0);
+     {
+-        int first=PG_KEYS,last=PG_SYNC,idx=page-first;if(page==PG_MIDI2){first=last=idx=0;}
++        int first=PG_KEYS,last=PG_SYNC,idx=page-first;if(page==PG_MIDI2||page==PG_WHEELS){first=0;last=1;idx=page==PG_WHEELS;}
+         if(page>=PG_COLOR&&page<=PG_VERB){first=PG_COLOR;last=PG_VERB;idx=page-first;}
+         if(page==PG_FILTER||page==PG_FENV||page==PG_FMOD){first=0;last=2;idx=page==PG_FILTER?0:page==PG_FENV?1:2;}
+         if(page==PG_MACRO||page==PG_CENV){first=0;last=1;idx=page==PG_CENV;}
+@@ -1793,7 +1819,7 @@ static void draw_page(void)
+         f32 lift = (1.0f - ease_out((page_t - (f32)i * 0.035f) / 0.24f)) * 26.0f;
+         f32 a = (i == active_col ? 1.0f : 0.82f) * intro;
+         f32 top = 62.0f + lift, bot = 150.0f + lift, h = bot - top;
+-        int v = *page_value(page, i);
++        int v = *page_value(page, i); if(page==PG_PARTS&&i>=2)v=position(v);
+         f32 tgt = p->max > p->min ? (f32)(v - p->min) / (f32)(p->max - p->min) : 0.0f;
+         if (page == PG_KEYS && i == 3) {
+             col_v[i] = tgt;
+@@ -1932,6 +1958,8 @@ void ui_frame(uint32_t now_ms)
+ 
+ SMALL void ui_init(void)
+ {
++    clear_wheels();bend_range=2;opt[OPT_WHEEL]=1;
++    wheels[0]=0;wheels[1]=35;wheels[2]=52;wheels[3]=0;
+     for(int j=0;j<4;j++)routing[j]=syncmenu[j]=0;mixctl[0]=mixctl[1]=mixctl[3]=0;mixctl[2]=50;led_mode=0;locked=ntap=clocks=0;ch_init();page=PG_HOME;slot=0;undo_valid=0;macro_down=0;
+     perf_mode=perf_focus=0;perf_inst[0]=st.inst;perf_inst[1]=INST_ALCHEMIST;
+     if(perf_inst[0]==perf_inst[1])perf_inst[1]=3;
+@@ -2131,7 +2159,7 @@ uint32_t h1_button_leds(void)
+     else if (page == PG_MIDI || page == PG_SETUP || page == PG_PLAY) m |= 1u << H1_BTN_SEL;
+     else if (page != PG_HOME && page < PG_BUTTONS)
+         m |= 1u << PAGE_BTN[page];
+-    if(page==PG_MIDI2)m|=1u<<H1_BTN_SEL;
++    if(page==PG_MIDI2||page==PG_WHEELS)m|=1u<<H1_BTN_SEL;
+     if (page==PG_LFO2||page==PG_MATRIX)m|=1u<<H1_BTN_LFO;
+     if(vis.beat<.12f||page>=PG_PARTS)m|=1u<<H1_BTN_SAVE;
+     if (page==PG_STRUM || st.strum[0] || (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f)))

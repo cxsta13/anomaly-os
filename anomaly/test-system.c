@@ -31,7 +31,7 @@ int main(){
  for(int i=0;i<2;i++){h1_button(12,1);run(8);h1_button(13,1);run(380);h1_button(12,0);h1_button(13,0);assert(host==1-i&&st.octave==oct);}
  tap(1);k(2,2);k(3,80);assert(glide[st.inst][0]==2&&glide[st.inst][1]==80&&!st.keys[3]);
  tap(6);hold(5);assert(h1_page()==PG_SYNC);k(0,1);k(2,1);ticks=0;run(1000);assert(ticks>=107&&ticks<=109);
- tap(6);h1_control_set(1,3);run(60);modes(PERF_LAYER);tap(6);
+ tap(6);h1_control_set(1,7);run(60);modes(PERF_LAYER);tap(6);
  for(int i=0;i<4;i++)tap(1);assert(h1_page()==PG_MIDI2);k(0,1);k(1,2);
  midi(60,1);assert(count(3)==1&&count(13)==0);h1_midi(0x91,66,90);run(8);assert(count(3)==1&&count(13)==1);
  midi(60,0);h1_midi(0x81,66,0);run(8);assert(!count(3)&&!count(13));

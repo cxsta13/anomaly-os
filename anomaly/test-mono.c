@@ -11,7 +11,7 @@ static void note(int n,int on,int want){
  assert(got==want);
 }
 int main(void){
- h1_init(44100);h1_control_set(H1_ENC_ALGO,MAM);run(90);
+ h1_init(44100);h1_control_set(H1_ENC_ALGO,9);run(90);
  for(int p=0;p<3;p++){
  mamm[0][5][0]=p;
  note(48,1,48);note(55,1,p==1?48:55);note(43,1,p==2?55:43);note(43,0,p==1?48:55);note(55,0,48);note(48,0,-1);

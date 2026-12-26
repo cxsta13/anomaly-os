@@ -10,7 +10,7 @@ const fs=require('fs'),assert=require('assert');
  function set(i,val){e.rfm1_sim1_ctl_set(i,val);step(4)}
  function focus(){buttons(4);buttons(4,7);buttons(4);buttons()}
  function note(n,on){e.rfm1_midi_in((on?9:8)|((on?0x90:0x80)<<8)|(n<<16)|((on?100:0)<<24));step(8)}
- step(20);set(1,3);step(40);press(7,115);assert.equal(read(3)[1],'MODE');set(3,1);assert.equal(read(3)[2],'LAYER');assert.equal(read(6)[2],'DOCTOR');
+ step(20);set(1,7);step(40);press(7,115);assert.equal(read(3)[1],'MODE');set(3,1);assert.equal(read(3)[2],'LAYER');assert.equal(read(6)[2],'DOCTOR');
  press(6);const a=read(4)[0];note(60,true);note(64,true);assert(step(30)>100);focus();assert.equal(read(1)[2],'DOCTOR');set(4,20);assert(step(30)>100);focus();assert.equal(read(4)[0],a);
  press(7,115);set(0,1);assert.equal(read(3)[1],'LEVEL A');
  set(3,0);set(4,100);assert(step(100)>100,'B alone silent');
