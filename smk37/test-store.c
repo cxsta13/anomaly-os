@@ -26,6 +26,40 @@ static void combo(int b){h1_button(H1_BTN_HOME,1);tap(b);h1_button(H1_BTN_HOME,0
 static void hit(int i){smk_note(37+i,110);smk_note(37+i,0);run(3);}
 static int gates(int inst){int n=0;for(int j=0;j<NVOICE;j++)n+=voices[j].stage&&voices[j].gate&&PART_INST(voices[j].part)==inst;return n;}
 static void start(void){boot();h1_init(44100);smk_setup();smk_restore();run(2400);}
+static int msg[3];
+static void recv28(uint8_t s,uint8_t a,uint8_t b){msg[0]=s;msg[1]=a;msg[2]=b;}
+static void verify28(void){
+    start();h1_midi_out(recv28);
+    combo(H1_BTN_SEL);assert(midi28);smk_note(12,99);assert(msg[0]==144&&msg[1]==60&&msg[2]==99);
+    tap(H1_BTN_OCTUP);smk_note(12,0);assert(msg[0]==128&&msg[1]==60);
+    h1_encoder(H1_ENC_K1,1);assert(msg[0]==176&&msg[1]==20);
+    tap(H1_BTN_EDIT);hit(1);h1_encoder(H1_ENC_PRESET,1);h1_encoder(H1_ENC_K1,10);
+    tap(H1_BTN_SAVE);tap(H1_BTN_HOME);assert(!midi28);
+    start();h1_midi_out(recv28);combo(H1_BTN_SEL);smk_note(38,99);
+    assert(msg[0]==176&&msg[1]==47&&msg[2]==127);smk_note(38,0);assert(!msg[2]);
+    tap(H1_BTN_HOME);combo(H1_BTN_OCTUP);tap(H1_BTN_FX);
+    h1_encoder(H1_ENC_K1,5);h1_encoder(H1_ENC_PRESET,48);
+    assert(eq28[4]&&eq28[0]==17&&analog28==48);tap(H1_BTN_SAVE);tap(H1_BTN_HOME);
+    start();assert(eq28[0]==17&&analog28==48);
+    combo(H1_BTN_FX);smk_note(52,100);run(80);assert(live28==128&&fx28[7]>.99f);
+    smk_note(52,0);run(80);assert(!live28&&fx28[7]<.001f);combo(H1_BTN_FX);
+    smk_note(12,100);smk_note(16,100);smk_note(19,100);
+    assert(!strcmp(h1_toast_now(),"C"));smk_note(12,0);smk_note(16,0);smk_note(19,0);run(2400);
+    combo(H1_BTN_LFO);h1_encoder(H1_ENC_K1,15);tap(H1_BTN_SAVE);tap(H1_BTN_HOME);
+    start();combo(H1_BTN_LFO);tap(H1_BTN_PLAY);run(4);assert(eng_perf_mode()==2&&st.keys[0]==5);
+    tap(H1_BTN_HOME);start();
+    for(int j=1;j<=2;j++){
+        h1_control_set(H1_ENC_ALGO,j);run(60);assert(st.inst==14+j);
+        for(int a=0;a<4;a++){
+            h1_control_set(H1_ENC_PRESET,a);h1_frame(2345+50*a);
+            smk_note(12,110);long long total=0;
+            for(int m=0;m<250;m++){run(1);for(int k=0;k<256;k++)total+=out[k]<0?-(long long)out[k]:out[k];}
+            assert(total>10000);smk_note(12,0);run(2200);
+        }
+        combo(H1_BTN_SAVE);hit(0);tap(H1_BTN_SAVE);assert(strstr(h1_toast_now(),"SAVED"));
+    }
+    puts("Stage MIDI channel and releases, map persistence, EQ, FX, chord ID, setlist, both new engines PASS");
+}
 int main(void){
     memset(nor,255,sizeof nor);nor[FL_DATA_LO]=44;
     uint8_t data[640];
@@ -83,5 +117,6 @@ int main(void){
     assert(st.rack[ca][3][2]==71&&st.rack[lead][2][2]==64);
     combo(H1_BTN_PLAY);hit(7);assert(gates(ca)==5);
     hit(14);assert(!gates(ca));
+    verify28();
     puts("Direct USER, factory restore, 5 voices + lead, overflow, chord flash, SCENE 16, interrupted save PASS");
 }

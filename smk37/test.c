@@ -21,9 +21,9 @@ static void draw_note(void){
 }
 int main(void){
  h1_init(44100);smk_setup();run(80);
- int order[]={0,10,11,5,8,2,4,3,1,6,7,13,9,12,14};
- for(int j=0;j<15;j++){assert(st.inst==order[j]);h1_encoder(H1_ENC_ALGO,1);run(10);}
- h1_control_set(H1_ENC_ALGO,7);run(30);
+ int order[]={0,15,16,10,11,5,8,2,4,3,1,6,7,13,9,12,14};
+ for(int j=0;j<17;j++){assert(st.inst==order[j]);h1_encoder(H1_ENC_ALGO,1);run(10);}
+ h1_control_set(H1_ENC_ALGO,9);run(30);
  h1_while_drawing(draw_note);
  for(int i=0;i<32;i++){
     draw_event=(i&1)?-1:1;
@@ -44,7 +44,7 @@ int main(void){
  k(3,12);smk_note(12,0);run(3);assert(!count(3));k(2,0);
  tap(H1_BTN_SEL);k(1,12);smk_wheel(-8192,127);assert(bend_range==12&&bend_in[1]==-1&&wheel_in[0]==1);
  smk_wheel(0,0);tap(H1_BTN_HOME);
- modes(PERF_LAYER);k(3,11);tap(H1_BTN_HOME);
+ modes(PERF_LAYER);k(3,13);tap(H1_BTN_HOME);
  modes(PERF_CHORD);assert(st.inst==3);combo(H1_BTN_ARP);assert(h1_page()==PG_CH);
  k(2,0);k(3,1);for(int i=0;i<5;i++){midi(48+i*3,1);midi(48+i*3,0);}tap(H1_BTN_SAVE);
  assert(((const uint8_t *)ch_data())[4]==5);

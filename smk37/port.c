@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+extern volatile int midi28;
 extern void performance_tick(uint32_t);
 extern void smk_note(int,int),smk_setup(void),smk_focus(int),smk_fade(int,int,int),smk_wheel(int,int),smk_panic(void);
 extern int smk_pad_state(int);

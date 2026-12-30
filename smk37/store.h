@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // One group per sector. Commit by writing header last, leaving current copy intact.
-#define GROUPS 8
+#define GROUPS 9
 #define SZ 4096
 typedef struct {
     uint32_t magic,version,group,seq,used,check,res[2];
@@ -51,9 +51,9 @@ static int fetch37(unsigned g){
 }
 // 5 groups of 24 sounds, 3 groups of 6 scenes.
 int store37(int id,void *record,unsigned size,int write){
-    if(id<0||id>=137)return -1;
-    unsigned g=id<120?id/24:5+(id-120)/6;
-    unsigned width=id<120?160:640,k=id<120?id%24:(id-120)%6;
+    if(id<0||id>=154)return -1;
+    unsigned g=id>=138?8:id<120?id/24:5+(id-120)/6;
+    unsigned width=(id>=138||id<120)?160:640,k=id>=138?id-138:id<120?id%24:(id-120)%6;
     if(size>width||!fetch37(g))return -1;
     uint8_t *p=buf.data+k*width,*r=record;
     if(!write){

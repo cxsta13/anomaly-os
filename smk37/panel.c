@@ -83,7 +83,7 @@ static void snapshot37(int load){
 }
 #undef SYNC37
 static int slot37(int write){
-    return store37((scene37?120:8*st.inst)+index37,&work,scene37?sizeof work:sizeof(Sound37),write);
+    return store37((scene37?120:st.inst>=15?138+8*(st.inst-15):8*st.inst)+index37,&work,scene37?sizeof work:sizeof(Sound37),write);
 }
 static void preview37(void){
     confirm37=cursor37=0;status37=0;
@@ -181,7 +181,7 @@ static void preset37(int d){
             set_algo(pos);name_t=9;h1_toast(insts[i]->algo[pos]);return;
         }
         int j=pos-n;
-        if(store37(8*i+j,&s,sizeof s,0)!=1||!goodSound(&s)||s.inst!=i)continue;
+        if(store37((i>=15?138+8*(i-15):8*i)+j,&s,sizeof s,0)!=1||!goodSound(&s)||s.inst!=i)continue;
         if(!user37[i])sound37(prior+i,i,0);
         ch_quiet();sound37(&s,i,1);user37[i]=j+1;
         perf_focus_view(perf_focus,1);name_t=9;s.name[10]=0;
