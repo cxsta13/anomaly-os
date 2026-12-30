@@ -1,6 +1,8 @@
-# ANOMALY OS 0.22.0-test · SMK-37 Pro
+# ANOMALY OS 0.25.0-test · SMK-37 Pro
 
-Primeiro port experimental. Somente SMK-37 Pro, identidade SMK-37 Pro_922. Não use no FM-1, Elite ou MKE. Testes automatizados do núcleo não validam o painel físico. Antes de instalar, faça e verifique um backup completo de 1 MiB e tenha o firmware original do seu modelo. [Backup e recuperação](https://github.com/genkigenki/fm1-to-smk37/blob/54252ffa2219e3c9cd7eb70f4e99b361eaa048e1/docs/02-update-and-recovery.md). Use um instalador compatível com o Pro que valide o modelo, inclusive ao retomar uma atualização. Nunca force uma identidade divergente. Para voltar ao original use o M-UPGRADE com o pacote de fábrica Pro.
+Versão experimental com as 15 engines do ANOMALY 0.25.0. SCALE duas vezes abre VOICE. KEY VEL limita proporcionalmente teclas, pads e MIDI. TRANSP vai de −12 a +12 semitons. SCALE três vezes abre MIDI com BEND até 24. Cinco vezes abre MOD WHEEL. GLOBE duas vezes abre CHARACTER. A fila de notas é atendida durante o desenho e a transmissão da tela. O bloco de áudio passou de 256 para 128 amostras. A latência física ainda precisa ser medida.
+
+ Somente SMK-37 Pro, identidade SMK-37 Pro_923. Não use no FM-1, Elite ou MKE. Testes automatizados do núcleo não validam o painel físico. Antes de instalar, faça e verifique um backup completo de 1 MiB e tenha o firmware original do seu modelo. [Backup e recuperação](https://github.com/genkigenki/fm1-to-smk37/blob/54252ffa2219e3c9cd7eb70f4e99b361eaa048e1/docs/02-update-and-recovery.md). Use um instalador compatível com o Pro que valide o modelo, inclusive ao retomar uma atualização. Nunca force uma identidade divergente. Para voltar ao original use o M-UPGRADE com o pacote de fábrica Pro.
 
 | Controle | Função |
 |---|---|
@@ -28,4 +30,4 @@ Os faders atuam ao mover. Ative o filtro ou efeito na respectiva página. Comece
 
 ## Fontes e compilação
 
-A rotina em .github/workflows/smk37.yml aplica anomaly/h1.patch ao H1 v0.4.0, adapta uma cópia independente com smk37/adapt.py sobre genkigenki/Felucca b67312cd25bd01b097ed69388b83e86bd8449365 e compila com BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh. Código combinado do teclado sob GPL-3.0-only. H1 de Jake Handy (MIT), Felucca de Leo Kuroshita e Hügelton Instruments, suporte SMK de M. Geisler (genkigenki). Consulte os avisos e licenças das bases e os créditos de samples.
+A rotina em .github/workflows/smk37.yml aplica h1.patch, fm1-024.patch, battery.py (sem leitura de bateria no SMK) e fm1-025.patch ao H1 v0.4.0, adapta uma cópia independente com smk37/adapt.py sobre genkigenki/Felucca b67312cd25bd01b097ed69388b83e86bd8449365 e compila com BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh. Código combinado do teclado sob GPL-3.0-only. H1 de Jake Handy (MIT), Felucca de Leo Kuroshita e Hügelton Instruments, suporte SMK de M. Geisler (genkigenki). Consulte os avisos e licenças das bases e os créditos de samples.

@@ -34,6 +34,20 @@ static void midi_out37(uint8_t s,uint8_t x,uint8_t y){
 }
 static const int8_t map37[18]={-1,-1,-1,-1,H1_BTN_OCTDN,H1_BTN_OCTUP,H1_BTN_ARP,H1_BTN_LFO,H1_BTN_SEL,H1_BTN_ENV,H1_BTN_GLO,H1_BTN_SAVE,H1_BTN_HOME,H1_BTN_EDIT,H1_BTN_FX,H1_BTN_SEQ,H1_BTN_PLAY,H1_BTN_REC};
 static int bank37;
+/* Main loop only. Never re-enter the panel or change pages from the renderer. */
+static void notes37(void){
+    if(smk_lost||midi_in_overflow){
+        smk_extq_r=smk_extq_w;mi_r=mi_w;smk_lost=midi_in_overflow=0;smk_panic();
+    }
+    int ev;
+    while((ev=smk_extkey_take())>=0)smk_note(ev>>8,ev&127);
+}
+static void usb_notes37(void){
+    for(int j=0;mi_r!=mi_w&&j<64;j++){
+        uint32_t msg=midi_in_q[mi_r%MQ];mi_r++;
+        h1_midi(msg>>8,(msg>>16)&127,(msg>>24)&127);
+    }
+}
 static void input37(void){
     static int last[4],settle=1,lastb=10000,lastm=-1;
     performance_tick(fm1_ms);
@@ -49,15 +63,8 @@ static void input37(void){
     int d=fm1_enc_take(0);
     level=clamp(level+d*20,0,1000);h1_master(level);
     for(int i=1;i<8;i++){d=fm1_enc_take(i);if(d)h1_encoder(i-1,d);}
-    if(smk_lost||midi_in_overflow){
-        smk_extq_r=smk_extq_w;mi_r=mi_w;smk_lost=midi_in_overflow=0;smk_panic();
-    }
-    int ev;
-    while((ev=smk_extkey_take())>=0)smk_note(ev>>8,ev&127);
-    for(int j=0;mi_r!=mi_w&&j<64;j++){
-        uint32_t msg=midi_in_q[mi_r%MQ];mi_r++;
-        h1_midi(msg>>8,(msg>>16)&127,(msg>>24)&127);
-    }
+    notes37();
+    usb_notes37();
     if(fm1_in.frames<300)return;
     smk_wheels();
     if(smk_bend14!=lastb||smk_modw!=lastm)smk_wheel(lastb=smk_bend14,lastm=smk_modw);
@@ -70,22 +77,25 @@ static void input37(void){
     settle=0;
 }
 static void blit37(int x,int y,int w,int h){
-    static uint16_t row[240];
+    static uint16_t rows[2][240];
     const uint16_t *pal=h1_palette();
     const uint8_t *p=h1_panel()+240*y+x;
     lcd_window(x,y,x+w-1,y+h-1);
     for(int j=0;j<h;j++,p+=240){
-        lcd_sync();
+        uint16_t *row=rows[j&1];
+        notes37();
+        if(!(j&3)){performance_tick(fm1_ms);usb_notes37();}
         for(int i=0;i<w;i++){uint16_t v=pal[p[i]];row[i]=(v>>8)|(v<<8);}
         lcd_data(row,2*w);
     }
     lcd_sync();
+    notes37();
 }
 static void fm1_main(void){
     flash_ok=FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
     lcd_init();fm1_input_init();fm1_adc_init();
     if(flash_ok)smk_trim_load(fm1_xip_ptr(SMK_TRIM_FLASH));
-    h1_init(44100);smk_setup();h1_midi_out(midi_out37);
+    h1_init(44100);h1_while_drawing(notes37);smk_setup();h1_midi_out(midi_out37);
     if(!bootguard.failed){
         fm1_guard_pc_open();fm1_cpu1_start();fm1_guard_enable(FM1_GUARD_PC);
         if(fm1_c1_on)h1_two_cores(fm1_cpu1_run,fm1_cpu1_wait);

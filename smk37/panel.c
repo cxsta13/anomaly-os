@@ -3,8 +3,10 @@ void smk_setup(void){
     opt[OPT_BEND]=opt[OPT_WHEEL]=opt[OPT_PEDAL]=1;
 }
 void smk_wheel(int bend,int mod){
-    eng_bend=bend*(opt[OPT_BEND]==2?12.f:opt[OPT_BEND]?2.f:0.f)/8192.f;
-    eng_wheel=opt[OPT_WHEEL]?mod/127.f:0.f;
+    for(int r=0;r<2;r++){
+        bend_in[r]=bend_range?bend/(bend<0?8192.f:8191.f):0;
+        wheel_in[r]=opt[OPT_WHEEL]?mod/127.f:0;
+    }
 }
 void smk_focus(int b){if(perf_mode)perf_set_focus(b);else h1_encoder(H1_ENC_PRESET,b?1:-1);}
 void smk_fade(int bank,int i,int value){
