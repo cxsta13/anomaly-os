@@ -47,14 +47,14 @@ int main(void){
  modes(PERF_LAYER);k(3,11);tap(H1_BTN_HOME);
  modes(PERF_CHORD);assert(st.inst==3);combo(H1_BTN_ARP);assert(h1_page()==PG_CH);
  k(2,0);k(3,1);for(int i=0;i<5;i++){midi(48+i*3,1);midi(48+i*3,0);}tap(H1_BTN_SAVE);
- assert(((const uint8_t *)ch_data())[4]==4);
+ assert(((const uint8_t *)ch_data())[4]==5);
  k(2,1);k(3,1);for(int i=0;i<4;i++){midi(50+i*3,1);midi(50+i*3,0);}tap(H1_BTN_SAVE);
  tap(H1_BTN_HOME);tap(H1_BTN_PLAY);key(0,1);key(0,0);
- assert(count(3)==4&&count(13)==0);
+ assert(count(3)==5&&count(13)==0);
  key(7,1);assert(note(13,60));key(9,1);assert(count(13)==1&&note(13,62));
  key(9,0);assert(note(13,60)&&count(13)==1);
- combo(H1_BTN_SAVE);assert(st.inst==13&&count(3)==4&&note(13,60));k(2,85);
- tap(H1_BTN_OCTUP);assert(note(13,60)&&count(3)==4);
+ combo(H1_BTN_SAVE);assert(st.inst==13&&count(3)==5&&note(13,60));k(2,85);
+ tap(H1_BTN_OCTUP);assert(note(13,60)&&count(3)==5);
  smk_note(38,96);run(3);smk_note(38,0);run(3);assert(note(3,50)&&!note(3,48)&&note(13,60));
  key(7,0);assert(!count(13));key(7,1);assert(note(13,72));
  tap(H1_BTN_PLAY);assert(!count(3)&&note(13,72));key(7,0);assert(!count(13));

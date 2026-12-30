@@ -17,13 +17,15 @@ static int st_read(unsigned a,void *p,unsigned n){memcpy(p,nor+a,n);return 0;}
 #include "store.h"
 static void boot(void){loaded=-1;scanned=0;}
 static void tap(int b){h1_button(b,1);h1_button(b,0);}
-static void menu(int scene,int save){
-    h1_button(H1_BTN_HOME,1);tap(H1_BTN_SAVE);h1_button(H1_BTN_HOME,0);
-    if(scene)h1_encoder(H1_ENC_K1,1);
-    if(save)h1_encoder(H1_ENC_ALGO,1);
-    h1_frame(1000);
-    tap(H1_BTN_SAVE);
-}
+
+extern void smk_note(int,int),smk_setup(void),smk_restore(void),smk_service(void);
+extern int smk_pad_state(int);
+static int32_t out[256];
+static void run(int n){while(n--)h1_render(out,128);}
+static void combo(int b){h1_button(H1_BTN_HOME,1);tap(b);h1_button(H1_BTN_HOME,0);run(2);}
+static void hit(int i){smk_note(37+i,110);smk_note(37+i,0);run(3);}
+static int gates(int inst){int n=0;for(int j=0;j<NVOICE;j++)n+=voices[j].stage&&voices[j].gate&&PART_INST(voices[j].part)==inst;return n;}
+static void start(void){boot();h1_init(44100);smk_setup();smk_restore();run(2400);}
 int main(void){
     memset(nor,255,sizeof nor);nor[FL_DATA_LO]=44;
     uint8_t data[640];
@@ -41,18 +43,45 @@ int main(void){
     assert(store37(3,data,160,0)==1&&data[0]==3&&nor[FL_DATA_LO]==44);
     memset(nor,0,sizeof nor);boot();assert(store37(0,data,160,1)==-2);
     memset(nor,255,sizeof nor);boot();
-    h1_init(44100);int32_t out[256];
-    for(int i=0;i<2300;i++)h1_render(out,128);
+
+    start();
     assert(h1_silent());
-    int a=st.inst;KNOBS_NOW(a)[0]=83;menu(0,1);boot();
-    KNOBS_NOW(a)[0]=28;menu(0,1);tap(H1_BTN_HOME);
-    menu(0,0);assert(KNOBS_NOW(a)[0]==83);
-    perf_mode=2;perf_inst[0]=3;perf_inst[1]=13;perf_focus=1;st.inst=13;
-    st.keys[0]=5;st.keys[1]=2;st.rack[3][3][2]=71;st.rack[13][2][2]=64;
-    menu(1,1);boot();st.keys[0]=0;st.rack[3][3][2]=0;st.rack[13][2][2]=0;
-    perf_mode=0;perf_focus=0;st.inst=3;st.glo[0]=95;
-    menu(1,0);h1_render(out,128);
-    assert(eng_perf_mode()==2&&perf_focus==1&&st.inst==13&&st.keys[0]==5&&st.glo[0]==95);
-    assert(st.rack[3][3][2]==71&&st.rack[13][2][2]==64);
-    puts("136 slots, restart, foreign data, full flash, interrupted write, USER and SCENE recall PASS");
+    int a=st.inst;KNOBS_NOW(a)[0]=83;
+    combo(H1_BTN_SAVE);hit(2);tap(H1_BTN_SAVE);
+    KNOBS_NOW(a)[0]=28;
+    combo(H1_BTN_SAVE);hit(2);tap(H1_BTN_SAVE);tap(H1_BTN_HOME);
+    start();
+    int original=KNOBS_NOW(st.inst)[0];
+    h1_encoder(H1_ENC_PRESET,-1);
+    assert(KNOBS_NOW(a)[0]==83&&strstr(h1_toast_now(),"U3"));
+    h1_encoder(H1_ENC_PRESET,1);assert(KNOBS_NOW(a)[0]==original);
+    h1_encoder(H1_ENC_PRESET,-1);assert(KNOBS_NOW(a)[0]==83);
+    h1_encoder(H1_ENC_PRESET,1);
+    combo(H1_BTN_ARP);assert(eng_perf_mode()==PERF_CHORD);
+    int ca=perf_inst[0],lead=perf_inst[1];
+    hit(13);hit(8);hit(7);
+    for(int j=0;j<5;j++)smk_note(j*3,100);
+    run(3);assert(gates(ca)==5);
+    for(int j=0;j<5;j++)smk_note(j*3,0);
+    run(2400);smk_service();assert(smk_pad_state(7)==2);
+    hit(8);hit(7);
+    for(int j=0;j<6;j++)smk_note(10+j,90);
+    for(int j=0;j<6;j++)smk_note(10+j,0);
+    run(3);
+    smk_note(44,90);smk_note(5,99);run(5);
+    assert(gates(ca)==5&&gates(lead)==1);
+    smk_note(44,0);run(4);assert(!gates(ca)&&gates(lead)==1);
+    smk_note(5,0);hit(9);hit(7);assert(gates(ca)==5);hit(14);assert(!gates(ca));
+    run(2400);
+    st.keys[0]=5;st.keys[1]=2;st.rack[ca][3][2]=71;st.rack[lead][2][2]=64;
+    combo(H1_BTN_PLAY);combo(H1_BTN_SAVE);hit(15);tap(H1_BTN_SAVE);
+    assert(smk_pad_state(15)==6);
+    combo(H1_BTN_PLAY);combo(H1_BTN_ARP);
+    start();combo(H1_BTN_ARP);hit(13);assert(smk_pad_state(7)==2);
+    st.glo[0]=95;combo(H1_BTN_PLAY);hit(15);
+    assert(eng_perf_mode()==2&&st.keys[0]==5&&st.glo[0]==95);
+    assert(st.rack[ca][3][2]==71&&st.rack[lead][2][2]==64);
+    combo(H1_BTN_PLAY);hit(7);assert(gates(ca)==5);
+    hit(14);assert(!gates(ca));
+    puts("Direct USER, factory restore, 5 voices + lead, overflow, chord flash, SCENE 16, interrupted save PASS");
 }

@@ -2,6 +2,7 @@
 extern void performance_tick(uint32_t);
 extern void smk_note(int,int),smk_setup(void),smk_focus(int),smk_fade(int,int,int),smk_wheel(int,int),smk_panic(void);
 extern int smk_pad_state(int);
+extern void smk_service(void),smk_restore(void);
 static void fm1_fault(const fm1_crash_t *c){(void)c;fm1_reboot();}
 static volatile int level=620,updating;
 void fm1_alnk0_irq(void){
@@ -104,6 +105,7 @@ static void fm1_main(void){
     fm1_audio_init(abuf,HALF_WORDS,isr_alnk0,3);
     usb_start();timer5_start();fm1_guard_lock_top();fm1_irq_enable_all();
     if(flash_ok)ota_boot_cleanup();
+    smk_restore();
     uint32_t frame=0;
     for(;;){
         fm1_wdt_feed();usb_retry(fm1_ms);
@@ -118,13 +120,14 @@ static void fm1_main(void){
         input37();
         if(fm1_ms-frame<20)continue;
         frame=fm1_ms;
-        h1_frame(frame);h1_present(blit37);
+        smk_service();h1_frame(frame);h1_present(blit37);
         uint32_t mask=h1_button_leds();
         for(int i=4;i<18;i++)fm1_led[i]=(mask>>map37[i])&1;
         fm1_led[1]=bank37!=0;
         for(int i=0;i<16;i++){
             int v=smk_pad_state(i);
-            padled_set(SMK_PAD_OF_WHITE(i),v==3?50:v==2?25:0,v==3?40:0,v?25:0);
+            static const uint8_t rgb[][3]={{0,0,0},{0,0,22},{24,0,28},{52,8,30},{55,0,0},{50,24,0},{0,38,10},{12,12,12},{4,0,6},{8,0,0},{0,6,2}};
+            padled_set(SMK_PAD_OF_WHITE(i),rgb[v][0],rgb[v][1],rgb[v][2]);
         }
         padled_flush();
     }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+static void reset37(void);
 void smk_setup(void){
+    reset37();
     opt[OPT_BEND]=opt[OPT_WHEEL]=opt[OPT_PEDAL]=1;
 }
 void smk_wheel(int bend,int mod){
@@ -8,7 +10,7 @@ void smk_wheel(int bend,int mod){
         wheel_in[r]=opt[OPT_WHEEL]?mod/127.f:0;
     }
 }
-static int lib_open;
+
 void smk_focus(int b){if(lib_open)return;if(perf_mode)perf_set_focus(b);else h1_encoder(H1_ENC_PRESET,b?1:-1);}
 void smk_fade(int bank,int i,int value){
     int v=(value*100+63)/127;
@@ -18,14 +20,7 @@ void smk_fade(int bank,int i,int value){
     else if(i<2)filter_cfg[st.inst][0][i]=v;
     else q[i][3]=v;
 }
-void smk_panic(void){ch_quiet();}
-int smk_pad_state(int i){
-    if(led_mode==4)return 0;
-    if(key_down[37+i])return 3;
-    if(ch[0]&&i<7)return 2;
-    return (h1_key_leds()>>i)&1;
-}
-
+void smk_panic(void){cancel37();ch_quiet();}
 #if defined(H1_DEVICE) || defined(TEST_STORE)
 extern int store37(int,void*,unsigned,int);
 #else
@@ -44,10 +39,13 @@ typedef struct {
             strum[4],trans,fx;
     int8_t oct;
     BankData chords;
+    Shape extra[4];uint8_t pads;
 } Scene37;
 typedef char fit37[(sizeof(Sound37)<=160&&sizeof(Scene37)<=640)?1:-1];
 static Scene37 work;
-static int scene37,index37,cursor37,save37,confirm37,available37,quick37;
+static int user37[NINST],last_scene=-1;
+static Sound37 prior[NINST];
+static int scene37,index37,cursor37,confirm37,available37;
 static const char *status37;
 static const char letters[]=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 static void exchange37(void *record,void *live,unsigned n,int load){
@@ -69,7 +67,8 @@ static void snapshot37(int load){
     if(!scene37){sound37(s->part,st.inst,load);return;}
     SYNC37(mode,perf_mode);SYNC37(focus,perf_focus);SYNC37(mix,perf_mix);
     SYNC37(tune,perf_tune);SYNC37(ctl,mixctl);SYNC37(keys,st.keys);
-    SYNC37(chord,ch);SYNC37(harm,harmony);SYNC37(chords,bank);
+    SYNC37(chord,ch);SYNC37(harm,harmony);SYNC37(chords,bank);SYNC37(extra,eighth);
+    if(load)pad_mode=s->pads&&perf_mode==PERF_CHORD;else s->pads=pad_mode;
     SYNC37(strum,st.strum);SYNC37(trans,opt[OPT_TRANS]);SYNC37(fx,opt[OPT_FX]);SYNC37(oct,st.octave);
     for(int r=0;r<2;r++){
         if(load)perf_inst[r]=s->part[r].inst;
@@ -97,81 +96,255 @@ static void preview37(void){
     work.part[0].name[10]=0;
     if(available37<0)status37="FLASH ERROR";
 }
-static void lib_enter(int quick){
-    page=PG_HOME;lib_open=1;quick37=quick;scene37=index37=save37=0;
-    preview37();
-    if(quick&&available37<=0){
-        for(int i=1;i<8&&available37==0;i++){index37=i;preview37();}
-        if(available37<=0){lib_open=0;set_algo(0);}
-    }
-}
-static int valid37(void){
-    if(scene37&&(work.mode>2||work.focus>!!work.mode||work.part[1].inst>=NINST||
-       work.part[0].inst==work.part[1].inst||work.chord[1]>=4||work.chord[2]>=7||
-       work.keys[0]>=12||work.keys[1]>=14))return 0;
-    for(int r=0;r<1+(scene37&&work.mode);r++){
-        Sound37 *s=&work.part[r];
-        if(s->inst>=NINST||s->ip.algo>=NALGOS(s->inst)||(!scene37&&s->inst!=st.inst))return 0;
+static int sceneBits,recordCount,dirty37;
+static uint8_t recording[37],padHeld[16];
+typedef struct {BankData chords;Shape extra[4];} PadBank;
+static PadBank pending37;
+static int chords_ok(BankData *b,Shape *extra){
+    for(int i=0;i<4;i++)for(int j=0;j<8;j++){
+        Shape *q=j==7?&extra[i]:&b->slots[i][j];
+        if(q->n>6)return 0;
+        for(int k=0;k<q->n;k++)if(q->p[k]>127)return 0;
     }
     return 1;
 }
-static void execute37(void){
-    if(available37<0)return;
-    if(save37){
-        if(available37&&!confirm37){confirm37=1;status37="OVERWRITE? BT AGAIN";return;}
-        if(!h1_silent()){status37="WAIT FOR SILENCE + BT";return;}
-        snapshot37(0);
-        int rc=slot37(1);
-        if(rc!=1){preview37();status37=rc==-2?"NO FREE SECTOR":"SAVE FAILED";return;}
-        if(scene37)needs_save=0;
-    }else{
-        if(!available37||!valid37()){status37="NO VALID SOUND";return;}
-        ch_quiet();snapshot37(1);
-        perf_focus_view(perf_focus,1);
+void smk_restore(void){
+    sceneBits=0;
+    for(int i=0;i<16;i++)if(store37(120+i,&work,sizeof work,0)==1)sceneBits|=1<<i;
+    PadBank loadedBank;
+    pending37.chords=bank;
+    for(int j=0;j<4;j++)pending37.extra[j]=eighth[j];
+    if(store37(136,&loadedBank,sizeof loadedBank,0)==1&&chords_ok(&loadedBank.chords,loadedBank.extra)){
+        pending37=loadedBank;
+        bank=pending37.chords;
+        for(int i=0;i<4;i++)eighth[i]=pending37.extra[i];
     }
-    lib_open=0;name_t=9;h1_toast(save37?"SAVED":work.part[0].name);
+}
+static void queue37(void){
+    // A scene owns its chord snapshot. Merge only the edited slot into the global bank.
+    for(int i=0;i<4;i++)pending37.chords.magic[i]=bank.magic[i];
+    if(ch[2]==7)pending37.extra[ch[1]]=eighth[ch[1]];
+    else pending37.chords.slots[ch[1]][ch[2]]=*selected();
+    dirty37=1;needs_save=0;
+}
+void smk_service(void){
+    if(needs_save)queue37();
+    if(dirty37&&!lib_open&&h1_silent()){
+        dirty37=0;
+        int rc=store37(136,&pending37,sizeof pending37,1);
+        save_error=rc!=1;
+        h1_toast(save_error?"CHORD SAVE ERR":"CHORD SAVED");
+    }
+}
+static void cancel37(void){
+    if(armed37==2){
+        for(int i=0;i<37;i++)if(recording[i]){
+            eng_post_chord(0,recording[i]-1,0,0);recording[i]=0;
+        }
+        draft.n=0;
+    }
+    recordCount=armed37=overflow37=0;
+}
+static void mode37(int action){
+    cancel37();
+    if(ch[3]){ch_quiet();draft.n=ch[3]=0;}
+    page=PG_HOME;name_t=9;
+    if(!action){lib_enter(scene_mode);return;}
+    if(action==2){
+        scene_mode=!scene_mode;
+        if(scene_mode)ch_quiet();
+        h1_toast(scene_mode?"SCENE PADS":pad_mode?"CHORD PADS":"PLAY");
+        return;
+    }
+    scene_mode=0;ch_quiet();
+    if(pad_mode){pad_mode=0;h1_toast("KEY TRIGGER");return;}
+    perf_set_mode(PERF_CHORD);ch[0]=pad_mode=1;
+    h1_toast("CHORD PADS");
+}
+static int goodSound(Sound37 *s){
+    return s->inst<NINST&&s->ip.algo<NALGOS(s->inst);
+}
+static void leave37(int i){
+    if(user37[i]){
+        sound37(prior+i,i,1);user37[i]=0;
+    }
+}
+// Factory algorithms and populated USER entries share one continuous selector.
+static void preset37(int d){
+    int i=st.inst,n=NALGOS(i),step=d>0?1:-1;
+    int pos=user37[i]?n+user37[i]-1:st.ip[i].algo;
+    Sound37 s;
+    for(int k=0;k<n+8;k++){
+        pos=(pos+step+n+8)%(n+8);
+        if(pos<n){
+            if(user37[i]){ch_quiet();leave37(i);perf_focus_view(perf_focus,1);}
+            set_algo(pos);name_t=9;h1_toast(insts[i]->algo[pos]);return;
+        }
+        int j=pos-n;
+        if(store37(8*i+j,&s,sizeof s,0)!=1||!goodSound(&s)||s.inst!=i)continue;
+        if(!user37[i])sound37(prior+i,i,0);
+        ch_quiet();sound37(&s,i,1);user37[i]=j+1;
+        perf_focus_view(perf_focus,1);name_t=9;s.name[10]=0;
+        char text[24];put_s(put_s(put_i(put_s(text,"U"),j+1)," "),s.name);
+        h1_toast(text);return;
+    }
+}
+static void recall37(int i){
+    if(!(sceneBits&(1<<i))){h1_toast("EMPTY SCENE");return;}
+    if(store37(120+i,&work,sizeof work,0)!=1||work.mode>2||work.focus>!!work.mode||
+       !goodSound(work.part)||(work.mode&&!goodSound(work.part+1))||
+       work.part[1].inst>=NINST||work.part[0].inst==work.part[1].inst||
+       work.chord[1]>=4||work.chord[2]>=8||work.keys[0]>=12||work.keys[1]>=14||
+       !chords_ok(&work.chords,work.extra)){h1_toast("SCENE ERROR");return;}
+    if(needs_save)queue37();
+    ch_quiet();cancel37();
+    for(int j=0;j<NINST;j++)leave37(j);
+    scene37=1;snapshot37(1);last_scene=i;
+    perf_focus_view(perf_focus,1);name_t=9;
+    work.part[0].name[10]=0;h1_toast(work.part[0].name);
+}
+static void lib_enter(int scene){
+    lib_open=1;scene37=scene;index37=0;
+    int n=scene?16:8;
+    for(int i=0;i<n;i++){
+        index37=i;
+        if(slot37(0)<=0)break;
+    }
+    preview37();
+}
+static void commit37(void){
+    if(available37<0)return;
+    if(available37&&!confirm37){confirm37=1;status37="REPLACE? BT AGAIN";return;}
+    if(!h1_silent()){status37="WAIT FOR SILENCE + BT";return;}
+    if(needs_save)queue37();
+    snapshot37(0);
+    int rc=slot37(1);
+    if(rc!=1){preview37();status37=rc==-2?"NO FREE SECTOR":"SAVE FAILED";return;}
+    if(scene37){sceneBits|=1<<index37;last_scene=index37;}
+    else{
+        int i=st.inst;
+        if(!user37[i])sound37(prior+i,i,0);
+        user37[i]=index37+1;
+    }
+    lib_open=0;name_t=9;
+    toast(scene37?"SCENE ":"USER ",index37+1,1," SAVED",-1);
 }
 static int lib_button(int b,int down){
     if(!down)return 0;
-    
+    if(b<0||b>=H1_NBTN)return 1;
     btn_fired[b]=1;
-    if(b==H1_BTN_HOME)lib_open=0;
-    if(b==H1_BTN_SAVE)execute37();
+    if(b==H1_BTN_HOME){lib_open=0;h1_toast("CANCELLED");}
+    if(b==H1_BTN_SAVE)commit37();
     return 1;
 }
 static void lib_turn(int e,int d){
-    status37=0;confirm37=0;
     int step=d>0?1:-1;
-    if(e==H1_ENC_K1||e==H1_ENC_SELECT){scene37=d>0;index37=quick37=0;preview37();}
-    else if(e==H1_ENC_K2||e==H1_ENC_PRESET){
+    confirm37=0;status37=0;
+    if(e==H1_ENC_K1||e==H1_ENC_SELECT){lib_enter(d>0);return;}
+    if(e==H1_ENC_K2||e==H1_ENC_PRESET){
         int n=scene37?16:8;
-        do{
-            index37+=step;
-            if(quick37&&(index37<0||index37>=8)){lib_open=0;if(step>0)set_algo(0);return;}
-            index37=(index37+n)%n;preview37();
-        }while(quick37&&available37==0);
-    }else if(e==H1_ENC_ALGO)save37=d>0;
-    else if(e==H1_ENC_K3)cursor37=(cursor37+step+10)%10;
+        index37=(index37+step+n)%n;preview37();
+    }else if(e==H1_ENC_K3)cursor37=(cursor37+step+10)%10;
     else if(e==H1_ENC_K4){
         char *p=work.part[0].name+cursor37;
         int i=0,n=sizeof letters-1;
         while(i<n&&letters[i]!=*p)i++;
-        *p=letters[(i+step+n)%n];save37=1;
+        *p=letters[(i+step+n)%n];
     }
 }
 static void lib_draw(void){
-    char title[36],caret[12];
-    put_i(put_s(title,scene37?"SCENE  ":"USER  "),index37+1);
-    fit_text(120,12,title,22,222,1);
-    fit_text(120,45,scene37?"A + B":insts[st.inst]->name,13,220,.8f);
+    char title[36],caret[2]={0,0};
+    put_i(put_s(title,scene37?"SAVE SCENE ":"SAVE USER "),index37+1);
+    fit_text(120,12,title,21,222,1);
+    fit_text(120,45,scene37?part_modes[perf_mode]:insts[st.inst]->name,13,220,.8f);
     for(int i=0;i<10;i++){
-        caret[0]=work.part[0].name[i];caret[1]=0;
-        fit_text(21+i*22,77,caret,19,20,1);
+        caret[0]=work.part[0].name[i];fit_text(21+i*22,77,caret,19,20,1);
     }
     g_rect(12+cursor37*22,101,18,3,1);
-    fit_text(120,116,status37?status37:available37?"STORED":"EMPTY",12,222,1);
-    fit_text(120,144,save37?"BT   SAVE":"BT   LOAD",18,222,1);
-    fit_text(120,177,"K3 ACTION   K4 SLOT",11,222,.85f);
-    fit_text(120,196,"K5 BANK   K7 K8 NAME",11,222,.85f);
-    fit_text(120,215,"PATCH EXIT",10,222,.75f);
+    fit_text(120,116,status37?status37:available37?"OCCUPIED":"EMPTY",13,222,1);
+    fit_text(120,144,"BT SAVE   PATCH EXIT",15,222,1);
+    fit_text(120,179,"PAD OR K4   SLOT",11,222,.85f);
+    fit_text(120,199,"K5   USER / SCENE",11,222,.85f);
+    fit_text(120,218,"K7 K8   NAME",11,222,.85f);
+}
+static int pad37(int key,int down){
+    if(key<37){
+        if(recording[key]){
+            if(!down){
+                eng_post_chord(0,recording[key]-1,0,0);recording[key]=0;
+                if(!--recordCount){
+                    if(!overflow37&&draft.n){
+                        *selected()=draft;harmony[0]=0;queue37();h1_toast("CHORD PENDING");
+                    }else h1_toast("MAX 5 CANCELLED");
+                    cancel37();
+                }
+            }
+            return 1;
+        }
+        if(armed37!=2||!down||key_down[key])return 0;
+        int n=48+key+12*st.octave;
+        if(n<0||n>127)return 1;
+        recording[key]=n+1;recordCount++;ch_learn(n);
+        if(!overflow37)eng_post_chord(1,n,ch[9],0);
+        return 1;
+    }
+    int k=key-37;
+    if(!down&&padHeld[k]){
+        padHeld[k]=0;
+        if(trigger==key){trigger=-1;if(!ch[7])ch_stop();}
+        return 1;
+    }
+    if(!down||(!lib_open&&!scene_mode&&!pad_mode))return 0;
+    if(padHeld[k])return 1;
+    padHeld[k]=1;
+    if(lib_open){
+        if(scene37||k<8){index37=k;preview37();}
+        return 1;
+    }
+    if(scene_mode){recall37(k);return 1;}
+    if(k==8){
+        if(armed37){cancel37();h1_toast("REC OFF");return 1;}
+        ch_stop();ch[3]=draft.n=0;armed37=1;h1_toast("PICK PAD 1-8");
+    }else if(k==9)ch_hold(!ch[7]);
+    else if(k>=10&&k<14){
+        cancel37();ch_stop();ch[1]=k-10;
+        toast("BANK ",0,0,banks[ch[1]],-1);
+    }else if(k==14){cancel37();ch_stop();h1_toast("CHORD STOP");}
+    else if(k==15){mode37(1);}
+    else if(armed37){
+        if(!recordCount){
+            ch[2]=k;armed37=2;draft.n=overflow37=0;
+            h1_toast("PLAY 1-5 NOTES");
+        }
+    }else ch_play(k,key);
+    return 1;
+}
+int smk_pad_state(int i){
+    if(led_mode==4)return 0;
+    if(lib_open){
+        if(!scene37&&i>=8)return 0;
+        return i==index37?5:scene37&&(sceneBits&(1<<i))?1:8;
+    }
+    if(scene_mode)return i==last_scene?6:(sceneBits&(1<<i))?1:0;
+    if(pad_mode){
+        if(i<8){
+            if(armed37==2&&ch[2]==i)return (now/200)&1?4:0;
+            return i==sounding?3:shape37(i)->n||harmony[0]?2:8;
+        }
+        if(i==8)return armed37?4:9;
+        if(i==9)return ch[7]?5:8;
+        if(i<14)return i-10==ch[1]?6:10;
+        return i==14?9:7;
+    }
+    if(key_down[37+i])return 3;
+    if(ch[0]&&i<7)return 2;
+    return (h1_key_leds()>>i)&1;
+}
+static void reset37(void){
+    for(int i=0;i<NINST;i++)user37[i]=0;
+    for(int i=0;i<16;i++)padHeld[i]=0;
+    for(int i=0;i<37;i++)recording[i]=0;
+    for(int i=0;i<4;i++)eighth[i].n=0;
+    pad_mode=scene_mode=lib_open=sceneBits=armed37=overflow37=dirty37=recordCount=0;
+    last_scene=-1;
 }

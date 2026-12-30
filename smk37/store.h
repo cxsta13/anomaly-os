@@ -51,7 +51,7 @@ static int fetch37(unsigned g){
 }
 // 5 groups of 24 sounds, 3 groups of 6 scenes.
 int store37(int id,void *record,unsigned size,int write){
-    if(id<0||id>=136)return -1;
+    if(id<0||id>=137)return -1;
     unsigned g=id<120?id/24:5+(id-120)/6;
     unsigned width=id<120?160:640,k=id<120?id%24:(id-120)%6;
     if(size>width||!fetch37(g))return -1;
