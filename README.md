@@ -1,6 +1,6 @@
-# ANOMALY OS 0.28.0-test · SMK-37 Pro
+# ANOMALY OS 0.29.0-test · SMK-37 Pro
 
-Versão experimental com as 17 engines do ANOMALY 0.28.0. SCALE duas vezes abre VOICE. KEY VEL limita proporcionalmente teclas, pads e MIDI. TRANSP vai de −12 a +12 semitons. SCALE três vezes abre MIDI com BEND até 24. Cinco vezes abre MOD WHEEL. GLOBE duas vezes abre CHARACTER. A fila de notas é atendida durante o desenho e a transmissão da tela. O bloco de áudio passou de 256 para 128 amostras. A latência física ainda precisa ser medida.
+Versão experimental com as 15 engines do ANOMALY 0.29.0. SCALE duas vezes abre VOICE. KEY VEL limita proporcionalmente teclas, pads e MIDI. TRANSP vai de −12 a +12 semitons. SCALE três vezes abre MIDI com BEND até 24. Cinco vezes abre MOD WHEEL. GLOBE duas vezes abre CHARACTER. A fila de notas é atendida durante o desenho e a transmissão da tela. O bloco de áudio passou de 256 para 128 amostras. A latência física ainda precisa ser medida.
 
  Somente SMK-37 Pro, identidade SMK-37 Pro_923. Não use no FM-1, Elite ou MKE. Testes automatizados do núcleo não validam o painel físico. Antes de instalar, faça e verifique um backup completo de 1 MiB e tenha o firmware original do seu modelo. [Backup e recuperação](https://github.com/genkigenki/fm1-to-smk37/blob/54252ffa2219e3c9cd7eb70f4e99b361eaa048e1/docs/02-update-and-recovery.md). Use um instalador compatível com o Pro que valide o modelo, inclusive ao retomar uma atualização. Nunca force uma identidade divergente. Para voltar ao original use o M-UPGRADE com o pacote de fábrica Pro.
 
@@ -23,7 +23,7 @@ Versão experimental com as 17 engines do ANOMALY 0.28.0. SCALE duas vezes abre 
 | SEQ / SEQ PLAY / SEQ REC | Random / Hold (segure para Mix) / Chaos |
 | OCT− e OCT+ | Oitavas. Os gatilhos mantêm a posição |
 | Pitch e Mod | Bend e CC1 internos, ativos ao ligar |
-| Teclado | 37 teclas C3–C6 com velocidade. Primeiro F–B cromático dispara acordes quando ativo |
+| Teclado | 37 teclas C3–C6 com velocidade. Em CH+LEAD, todas as teclas tocam o solo |
 | Pads | Duas fileiras cromáticas a partir de F3, de baixo para cima e da esquerda para a direita. Em KEYS, os sete primeiros duplicam os gatilhos de acordes |
 
 Os faders atuam ao mover. Ative o filtro ou efeito na respectiva página. Comece com volume baixo, sem tocar nas rodas ao ligar. Teste a ordem dos encoders, as duas fileiras de pads, velocidade e oitavas, depois LAYER e CHORD + LEAD. Acordes persistem ao salvar uma cena. Áudio pela saída do teclado. USB MIDI em modo dispositivo. Sem USB Host, USB Audio, pedal ou Bluetooth neste port.
@@ -66,9 +66,8 @@ Em PERFORM FX, os pads superiores da esquerda para a direita são SWEEP, RESONAN
 
 GLOBE duas vezes abre CHARACTER. K5–K8 controlam AGE, WOW, FLUTTER e MIX. Se MIX estiver zerado, mover os outros parâmetros acima de zero liga o efeito em 100%. Reduza MIX para dosar ou zerar. O Master EQ é separado. ANALOG afeta afinação, ataque e brilho por voz, com variação de fase em engines compatíveis.
 
-MELLOTRON oferece FLUTE, CHOIR, CELLO e VIOLINS. Os ciclos de timbres são sintetizados previamente para esta versão, não são gravações de um Mellotron físico. TONE ajusta brilho, AGE a saturação e perda de agudos, WOBBLE a afinação e SWELL o crescimento. PREPARED usa síntese aditiva inarmônica. METAL ajusta a inarmonicidade, MUTE o amortecimento, HAMMER o ataque e RING a ressonância.
 
-O visor tenta identificar acordes de três ou mais notas e baixos invertidos. Usa sustenidos, MIN para menor e MAJ para maior com extensão. Se não reconhecer, apresenta as notas. O reconhecimento é heurístico. Em HARMONY há ORIGINAL, OPEN, DROP 2, DROP 3, ROOTLESS, QUARTAL, CLOSE e SMOOTH. A opção LEADING também pode suavizar os movimentos em outros voicings.
+O visor tenta identificar acordes de três ou mais notas e baixos invertidos. Mostra sustenidos e bemóis equivalentes na fundamental, MIN para menor e MAJ para maior com extensão. Se não reconhecer, apresenta as notas. O reconhecimento é heurístico. Em HARMONY há ORIGINAL, OPEN, DROP 2, DROP 3, ROOTLESS, QUARTAL, CLOSE e SMOOTH. A opção LEADING também pode suavizar os movimentos em outros voicings.
 
 ## Fontes e compilação
 
@@ -89,7 +88,7 @@ USER guarda o som da parte em foco. SCENE inclui os sons ativos de SINGLE, LAYER
 
 ## CHORD PADS
 
-PATCH + ARP entra em CH+LEAD com a parte A nos pads e a parte B nas 37 teclas. Repita o atalho ou toque EXIT para voltar aos gatilhos F–B em CH+LEAD. Para sair de CH+LEAD selecione SINGLE em PARTS.
+PATCH + ARP entra em CH+LEAD com a parte A nos pads e a parte B nas 37 teclas. A entrada por PARTS e a recuperação de cenas também reservam as 37 teclas ao solo. Repita o atalho ou toque EXIT para voltar a SINGLE.
 
 | Fileira | Da esquerda para a direita |
 |---|---|
@@ -138,9 +137,8 @@ Em PERFORM FX, os pads superiores da esquerda para a direita são SWEEP, RESONAN
 
 GLOBE duas vezes abre CHARACTER. K5–K8 controlam AGE, WOW, FLUTTER e MIX. Se MIX estiver zerado, mover os outros parâmetros acima de zero liga o efeito em 100%. Reduza MIX para dosar ou zerar. O Master EQ é separado. ANALOG afeta afinação, ataque e brilho por voz, com variação de fase em engines compatíveis.
 
-MELLOTRON oferece FLUTE, CHOIR, CELLO e VIOLINS. Os ciclos de timbres são sintetizados previamente para esta versão, não são gravações de um Mellotron físico. TONE ajusta brilho, AGE a saturação e perda de agudos, WOBBLE a afinação e SWELL o crescimento. PREPARED usa síntese aditiva inarmônica. METAL ajusta a inarmonicidade, MUTE o amortecimento, HAMMER o ataque e RING a ressonância.
 
-O visor tenta identificar acordes de três ou mais notas e baixos invertidos. Usa sustenidos, MIN para menor e MAJ para maior com extensão. Se não reconhecer, apresenta as notas. O reconhecimento é heurístico. Em HARMONY há ORIGINAL, OPEN, DROP 2, DROP 3, ROOTLESS, QUARTAL, CLOSE e SMOOTH. A opção LEADING também pode suavizar os movimentos em outros voicings.
+O visor tenta identificar acordes de três ou mais notas e baixos invertidos. Mostra sustenidos e bemóis equivalentes na fundamental, MIN para menor e MAJ para maior com extensão. Se não reconhecer, apresenta as notas. O reconhecimento é heurístico. Em HARMONY há ORIGINAL, OPEN, DROP 2, DROP 3, ROOTLESS, QUARTAL, CLOSE e SMOOTH. A opção LEADING também pode suavizar os movimentos em outros voicings.
 
 ## Fontes e compilação
 

@@ -4,7 +4,7 @@ typedef struct {Binding item[28];uint8_t channel,velocity;} Map28;
 typedef struct {Map28 map[4];uint8_t list[16],eq[5],analog,which,tag;} Settings28;
 typedef char settings_fit[sizeof(Settings28)<=640?1:-1];
 static Settings28 cfg28;
-static uint8_t sent28[53],chan28[53],kind28[53],knob28[4][8],played28[37];
+static uint8_t sent28[53],chan28[53],kind28[53],knob28[4][8];
 static int transpose28,edit28,next28,active28,notice28;
 static const char *message28;
 static const char *names28[]={"FM1","MAP B","MAP C","MAP D"};
@@ -137,8 +137,8 @@ typedef struct {int mask;const char *label;} Chord28;
 static const Chord28 types28[]={
  {0x695,"13"},{0x691,"13"},{0x891,"MAJ7"},{0x491,"7"},{0x489,"MIN7"},{0x891|4,"MAJ9"},{0x495,"9"},{0x48d,"MIN9"},
  {0x91,""},{0x89,"MIN"},{0x49,"DIM"},{0x111,"AUG"},{0x85,"SUS2"},{0xa1,"SUS4"},
- {0x249,"DIM7"},{0x449,"MIN7B5"},{0x95,"ADD9"},{0x8d,"MINADD9"},{0x291,"6"},{0x289,"MIN6"},{0,0}};
-static int quality28;
+ {0x249,"DIM7"},{0x449,"MIN7b5"},{0x95,"ADD9"},{0x8d,"MINADD9"},{0x291,"6"},{0x289,"MIN6"},{0,0}};
+
 static int recognizeRoot28(int *notes,int n){
     int base=(notes[0]+120)%12;
     for(int r=0;r<12;r++){
@@ -156,9 +156,21 @@ static void recognize28(int *notes,int n){
         for(int i=0;i<n&&i<5;i++){q=put_s(q,O_ROOT[(notes[i]+120)%12]);q=put_s(q," ");}
     }else{
         q=put_s(q,O_ROOT[root]);q=put_s(q,types28[quality28].label);
-        if(root!=bass)put_s(put_s(q,"/"),O_ROOT[bass]);
+        if(root!=bass)q=put_s(put_s(q,"/"),O_ROOT[bass]);
     }
-    h1_toast(label);
+    // Use the internal label path. Port messages strip punctuation and uppercase flats.
+    static const char *const flats[12]={0,"Db",0,"Eb",0,0,"Gb",0,"Ab",0,"Bb",0};
+    if(quality28>=0&&flats[root]){
+        q=put_s(put_s(q,root==bass?"  ":" "),flats[root]);
+        q=put_s(q,types28[quality28].label);
+        if(root!=bass)put_s(put_s(q,"/"),flats[bass]?flats[bass]:O_ROOT[bass]);
+    }else if(quality28>=0&&root!=bass&&flats[bass]){
+        q=put_s(put_s(q,"  "),O_ROOT[root]);
+        q=put_s(q,types28[quality28].label);
+        put_s(put_s(q,"/"),flats[bass]);
+    }
+    label[sizeof toast_s-1]=0;
+    toast(label,0,0,0,-1);
 }
 static int note28(int key,int vel){
     if(midi28){
@@ -175,7 +187,7 @@ static int note28(int key,int vel){
         played28[key]=vel!=0;
         if(vel&&!screen28&&!armed37){
             int chord[6],n=0;
-            for(int j=0;j<37&&n<6;j++)if(played28[j]&&(pad_mode||!ch[0]||j<5||j>11)){
+            for(int j=0;j<37&&n<6;j++)if(played28[j]&&(perf_mode==PERF_CHORD||!ch[0]||j<5||j>11)){
                 int v=lead_pitch(j,0);if(v>=0)chord[n++]=v;
             }
             recognize28(chord,n);

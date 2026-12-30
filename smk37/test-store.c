@@ -48,17 +48,25 @@ static void verify28(void){
     combo(H1_BTN_LFO);h1_encoder(H1_ENC_K1,15);tap(H1_BTN_SAVE);tap(H1_BTN_HOME);
     start();combo(H1_BTN_LFO);tap(H1_BTN_PLAY);run(4);assert(eng_perf_mode()==2&&st.keys[0]==5);
     tap(H1_BTN_HOME);start();
-    for(int j=1;j<=2;j++){
-        h1_control_set(H1_ENC_ALGO,j);run(60);assert(st.inst==14+j);
-        for(int a=0;a<4;a++){
-            h1_control_set(H1_ENC_PRESET,a);h1_frame(2345+50*a);
-            smk_note(12,110);long long total=0;
-            for(int m=0;m<250;m++){run(1);for(int k=0;k<256;k++)total+=out[k]<0?-(long long)out[k]:out[k];}
-            assert(total>10000);smk_note(12,0);run(2200);
-        }
-        combo(H1_BTN_SAVE);hit(0);tap(H1_BTN_SAVE);assert(strstr(h1_toast_now(),"SAVED"));
+    combo(H1_BTN_ARP);
+    int chord=perf_inst[0],solo=perf_inst[1];
+    hit(8);hit(0);
+    int keys[]={6,10,13};
+    for(int j=0;j<3;j++)smk_note(keys[j],100);
+    assert(!strcmp(h1_toast_now(),"F#  Gb"));
+    for(int j=0;j<3;j++)smk_note(keys[j],0);
+    run(2400);smk_service();
+    smk_note(37,100);run(4);
+    assert(!strcmp(h1_toast_now(),"F#  Gb")&&gates(chord)==3);
+    for(int j=5;j<=11;j++){
+        smk_note(j,90);run(2);assert(gates(chord)==3&&gates(solo)==1);
+        smk_note(j,0);run(2);assert(!gates(solo));
     }
-    puts("Stage MIDI channel and releases, map persistence, EQ, FX, chord ID, setlist, both new engines PASS");
+    smk_note(37,0);run(4);hit(15);assert(!eng_perf_mode());
+    smk_note(6,100);smk_note(9,100);smk_note(14,100);
+    assert(!strcmp(h1_toast_now(),"D/F#  D/Gb"));
+    smk_note(6,0);smk_note(9,0);smk_note(14,0);
+    puts("MIDI, EQ, FX, chord names, chromatic pads, setlist PASS");
 }
 int main(void){
     memset(nor,255,sizeof nor);nor[FL_DATA_LO]=44;

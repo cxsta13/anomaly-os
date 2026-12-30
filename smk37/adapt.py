@@ -49,12 +49,12 @@ edit(ld,'LENGTH = 72K','LENGTH = 108K')
 edit(ld,'0x01C1A000, LENGTH = 0x5A000','0x01C23000, LENGTH = 0x51000')
 p=P('tools/build.py')
 edit(p,'FW / "src" / "felucca.c", "-o"', 'FW / "src" / "anomaly37.c", "-o"')
-edit(p,'flags.append(f\'-DFELUCCA_ID=', 'flags.extend(["-Ifirmware/anomaly","-DH1_DEVICE=1",\'-DH1_RELEASE="0.28.0-test"\'])\n    flags.append(f\'-DFELUCCA_ID=')
+edit(p,'flags.append(f\'-DFELUCCA_ID=', 'flags.extend(["-Ifirmware/anomaly","-DH1_DEVICE=1",\'-DH1_RELEASE="0.29.0-test"\'])\n    flags.append(f\'-DFELUCCA_ID=')
 edit(p,'           cmain)', '''           cmain, *(("cc",*flags,"-c",f,"-o",OUT/("a_"+f.stem+".o")) for f in sorted((FW/"anomaly").glob("*.c"))))''')
 edit(p,'OUT / "felucca.o", "-o", elf)', 'OUT / "felucca.o", *sorted(OUT.glob("a_*.o")), "-o", elf)')
 edit(p,'if not (FW / "engines" / "src" / "felucca_engine.h").exists():','if not (FW / "anomaly" / "h1.h").exists():')
 edit(p,'ex.submit(generate)','ex.submit(lambda: None)')
-edit(p,'"smk37": "felucca-smk37"','"smk37": "anomaly-smk37-pro-0.28.0-test"')
+edit(p,'"smk37": "felucca-smk37"','"smk37": "anomaly-smk37-pro-0.29.0-test"')
 edit(p,'PRODUCT = fm1pkg_make.BOARDS[BOARD][2]', 'assert BOARD=="smk37" and model=="pro"\n    PRODUCT = "SMK-37 Pro_923"')
 # Distinguish the application from the upstream board firmware. Keep the updater identity.
 edit(src/'usb.c',"{16, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0}", "{24, 3, 'A',0,'N',0,'O',0,'M',0,'A',0,'L',0,'Y',0,' ',0,'S',0,'M',0,'K',0}")
@@ -77,11 +77,11 @@ edit(u,'perf_mode!=PERF_CHORD||n<4','perf_mode!=PERF_CHORD||n<5')
 edit(u,'if(draft.n>=(perf_mode==PERF_CHORD?4:6)){toast(perf_mode==PERF_CHORD?"4 MAX"', 'if(draft.n>=(perf_mode==PERF_CHORD?5:6)){overflow37=1;toast(perf_mode==PERF_CHORD?"5 MAX"')
 edit(u,'else if(draft.n){*selected()', 'else if(overflow37){draft.n=0;toast("TAKE CANCELLED",0,0,0,-1);}else if(draft.n){*selected()')
 edit(u,'if(v){ch[0]=1;st.keys[3]=0;draft.n=0;}', 'if(v){overflow37=0;ch[0]=1;st.keys[3]=0;draft.n=0;}')
-edit(u,'if(!ch[3]&&(unsigned)k<7)','if(!pad_mode&&!ch[3]&&(unsigned)k<7)')
-edit(u,'int trig=d1>=29','int trig=!pad_mode&&d1>=29')
-edit(u,'int anchor=midi && ch[0]?', 'int anchor=midi && ch[0] && !pad_mode?')
+edit(u,'if(!ch[3]&&(unsigned)k<7)','if(perf_mode!=PERF_CHORD&&!pad_mode&&!ch[3]&&(unsigned)k<7)')
+edit(u,'int trig=d1>=29+12*ch[8]&&d1<36+12*ch[8];','int trig=0; /* CH+LEAD reserves MIDI for the lead. */')
+edit(u,'int anchor=midi && ch[0]?', 'int anchor=midi && ch[0] && perf_mode!=PERF_CHORD?')
 edit(u,'if(ch_input(key,down,0,','if(pad37(key,down))return; if(ch_input(key,down,0,')
-edit(u,'if(mode==perf_mode)return;', 'if(mode==perf_mode)return;cancel37();pad_mode=0;')
+edit(u,'if(mode==perf_mode)return;', 'if(mode==perf_mode)return;cancel37();pad_mode=mode==PERF_CHORD;')
 edit(u,'SMALL void h1_button(int btn,int down){','''SMALL void h1_button(int btn,int down){
     if(lib_open && lib_button(btn,down))return;''')
 edit(u,'btn_ms[btn]=now;btn_fired[btn]=0;', '''btn_ms[btn]=now;btn_fired[btn]=0;
@@ -108,23 +108,10 @@ for k in 'ij':
 
 edit(u,'static void ch_change(int i,int v){','static void ch_change(int i,int v){if(armed37)cancel37();')
 edit(u,'if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;ch_quiet();','if(b==H1_BTN_HOME && t>650){btn_fired[b]=1;cancel37();ch_quiet();')
-import tapes
-tapes.write(core/'reels.h')
-shutil.copy(here/'voices.c',core)
 h=core/'internal.h'
-edit(h,'#define NINST 15','#define NINST 17')
-edit(h,'#define NSLOT 16','#define NSLOT 17')
 edit(h,'extern uint8_t character[4];','''extern uint8_t character[4],eq28[5],analog28;
 extern volatile unsigned live28;
 extern volatile int midi28;''')
-edit(core/'h1.c','typedef char v11_is_3840_bytes[sizeof(H1State) == 3840u ? 1 : -1];','/* SMK stores Sound37 and Scene37, never a raw H1State. */')
-edit(core/'h1.c','v9_fits_a_store_object[sizeof(H1State) <= 3840u','smk_working_state[sizeof(H1State) <= 4096u')
-edit(s,'const InstDef *const insts[NINST]', 'extern const InstDef inst_tape28,inst_piano28;\nconst InstDef *const insts[NINST]')
-edit(s,'&inst_anomaly};','&inst_anomaly,&inst_tape28,&inst_piano28};')
-edit(s,'{1,1,1,1,1,1,1,1},\n};','{1,1,1,1,1,1,1,1},{1,1,1,1},{1,1,1,1},\n};')
-edit(u,'0,10,11,5,8,2,4,3,1,6,7,13,9,12,14','0,15,16,10,11,5,8,2,4,3,1,6,7,13,9,12,14')
-edit(core/'art.c','inst==MAM?15:inst','inst==MAM?15:inst==16?1:inst')
-edit(core/'art.c','13,7,14,0,3,1,2};','13,7,14,0,3,1,2,6,5};')
 edit(s,'ring[2][256],bass','ring[2][1024],bass')
 p=s.read_text()
 a=p.index('static inline f32 cassette_read')
@@ -209,12 +196,12 @@ edit(u,'"VOICING",PK_ENUM,2','"VOICING",PK_ENUM,7')
 edit(u,'if(n>2&&harmony[2]==1)', '''if(n>=3&&harmony[2]==3)a[n-3]-=12;
  if(n>=3&&harmony[2]==4){
     int root=recognizeRoot28(a,n);
-    for(int i=0;i<n;i++)if(a[i]%12==root){for(int j=i+1;j<n;j++)a[j-1]=a[j];n--;break;}
+    for(int i=0;quality28>=0&&i<n;i++)if(a[i]%12==root){for(int j=i+1;j<n;j++)a[j-1]=a[j];n--;break;}
  }
  if(harmony[2]==5)for(int i=1;i<n;i++)a[i]=a[0]+5*i;
  if(harmony[2]==6)for(int i=1;i<n;i++)while(a[i]>=a[0]+12)a[i]-=12;
  if(n>2&&harmony[2]==1)''')
-edit(u,'static int screen28,fxmode28;', 'static int recognizeRoot28(int*,int);static int screen28,fxmode28;')
+edit(u,'static int screen28,fxmode28;', 'static uint8_t played28[37];static int quality28;static int recognizeRoot28(int*,int);static int screen28,fxmode28;')
 edit(u,'if(harmony[3]&&prev_count==n)','if((harmony[3]||harmony[2]==7)&&prev_count==n)')
 edit(u,'else toast(ch_names[k],0,0,0,-1);','else toast(ch_names[k],0,0,0,-1);recognize28(a,n);')
 edit(u,'if(armed37!=2||!down||key_down[key])return 0;', 'if(armed37!=2||!down||key_down[key])return 0;')
@@ -230,3 +217,61 @@ edit(u,'static int recognizeRoot28(int*,int);','static void panic28(void);static
 edit(u,'void smk_panic(void){','void smk_panic(void){live28=0;if(midi28)panic28();')
 edit(u,'cancel37();ch_quiet();toast("HUSH"', 'live28=0;cancel37();ch_quiet();toast("HUSH"')
 edit(u,'if(page==PG_HARM){ch_quiet();','if(page==PG_HARM){cancel37();ch_quiet();')
+
+# The UI's stroke font normally uppercases all lowercase input.
+edit(core/'gfx.c',"if (c >= 'a' && c <= 'z') c = (char)(c - 32);", '''if(c=='b'){
+        static const uint8_t flat[]={P(2,0),P(2,12),P(6,9),P(7,7),P(6,6),P(4,6),P(2,8),END};
+        return flat;
+    }
+    if (c >= 'a' && c <= 'z') c = (char)(c - 32);''')
+edit(u,'if(!overflow37)eng_post_chord(1,n,ch[9],0);','''if(!overflow37){
+            int pitches[5];
+            for(int i=0;i<draft.n&&i<5;i++)pitches[i]=draft.p[i];
+            if(draft.n<=5)recognize28(pitches,draft.n);
+            eng_post_chord(1,n,ch[9],0);
+        }''')
+edit(u,'ch_stop();sounding=k;trigger=source;', 'sort_notes(a,n);ch_stop();sounding=k;trigger=source;')
+# Smooth voice reuse without running a second copy of the five chord oscillators.
+edit(h,'uint8_t declick;', '''uint8_t bridge_left;
+    f32 bridge_start,bridge_pan;
+    uint8_t declick;''')
+edit(s,'int overlap=single && v->stage', '''int interrupted=join->left && join->left<JOIN_FRAMES && join->old.idx==v->idx;
+    int bridge=audio_mode==PERF_CHORD && v->stage && v->part==part && (!single||interrupted||v->bridge_left);
+    if(bridge){
+        if(v->bridge_left!=JOIN_FRAMES){
+            v->bridge_start=v->last;
+            v->bridge_pan=v->pan;
+        }
+        v->bridge_left=JOIN_FRAMES;
+        v->tail=0;
+    }else v->bridge_left=0;
+    int overlap=!bridge && single && v->stage''')
+edit(s,'v->declick = was != 0.0f;', 'v->declick = !bridge && was != 0.0f;')
+edit(s,'if (v->declick) {', '''if(v->bridge_left){
+                    f32 mixed=0,oldpan=clampf(v->bridge_pan+m->panmod,-1.f,1.f);
+                    for(n=0;n<CTRL;n++){
+                        f32 x=tmp[n]*e0;
+                        e0+=de;
+                        if(vk<1.f){
+                            v->vlp[0]+=(x-v->vlp[0])*vk;
+                            v->vlp[1]+=(v->vlp[0]-v->vlp[1])*vk;
+                            x=v->vlp[1];
+                        }
+                        f32 t=smooth01(1.f-v->bridge_left*(1.f/JOIN_FRAMES));
+                        mixed=lerpf(v->bridge_start,x*g,t);
+                        f32 pos=lerpf(oldpan,pan,t);
+                        bl[n]+=mixed*(1.f-maxf(0.f,pos)*.8f);
+                        br[n]+=mixed*(1.f+minf(0.f,pos)*.8f);
+                        v->bridge_left--;
+                    }
+                    v->last=mixed;
+                    if(!v->bridge_left&&v->stage==4&&v->env<=0){
+                        v->stage=0;v->last=v->vlp[0]=v->vlp[1]=0;
+                    }
+                    continue;
+                }
+                if (v->declick) {''')
+
+edit(u,'static void ch_reset(void){','static void ch_reset(void){for(int i=0;i<37;i++)played28[i]=0;')
+edit(u,'w = g_text_w(toast_s, 15.0f);','w = minf(220.f,g_text_w(toast_s, 15.0f));')
+edit(u,'g_text(120.0f, y, toast_s, 15.0f, 2.0f, 1.0f, 1);','fit_text(120.f,y,toast_s,15.f,220.f,1.f);')

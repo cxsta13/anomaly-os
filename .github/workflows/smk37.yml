@@ -66,7 +66,7 @@ jobs:
         run: |
           mkdir release
           (cd board && BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh) 2>&1 | tee release/build.log
-          cp board/build/anomaly-smk37-pro-0.28.0-test.fwsc release/
+          cp board/build/anomaly-smk37-pro-0.29.0-test.fwsc release/
           cp board/LICENSE release/Felucca-LICENSE
           cp h1/LICENSE release/H1-LICENSE
           cp h1/docs/SAMPLES.md release/
@@ -75,5 +75,5 @@ jobs:
           sha256sum *.fwsc > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.28.0-SMK37-Pro-test
+          name: ANOMALY-0.29.0-SMK37-Pro-test
           path: release/

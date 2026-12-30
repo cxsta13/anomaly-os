@@ -47,6 +47,8 @@ static int user37[NINST],last_scene=-1;
 static Sound37 prior[NINST];
 static int scene37,index37,cursor37,confirm37,available37;
 static const char *status37;
+static char savedName37[11],draftName37[11];
+static int naming37;
 static const char letters[]=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 static void exchange37(void *record,void *live,unsigned n,int load){
     uint8_t *a=record,*b=live;
@@ -68,7 +70,7 @@ static void snapshot37(int load){
     SYNC37(mode,perf_mode);SYNC37(focus,perf_focus);SYNC37(mix,perf_mix);
     SYNC37(tune,perf_tune);SYNC37(ctl,mixctl);SYNC37(keys,st.keys);
     SYNC37(chord,ch);SYNC37(harm,harmony);SYNC37(chords,bank);SYNC37(extra,eighth);
-    if(load)pad_mode=s->pads&&perf_mode==PERF_CHORD;else s->pads=pad_mode;
+    if(load)pad_mode=perf_mode==PERF_CHORD;else s->pads=pad_mode;
     SYNC37(strum,st.strum);SYNC37(trans,opt[OPT_TRANS]);SYNC37(fx,opt[OPT_FX]);SYNC37(oct,st.octave);
     for(int r=0;r<2;r++){
         if(load)perf_inst[r]=s->part[r].inst;
@@ -83,10 +85,10 @@ static void snapshot37(int load){
 }
 #undef SYNC37
 static int slot37(int write){
-    return store37((scene37?120:st.inst>=15?138+8*(st.inst-15):8*st.inst)+index37,&work,scene37?sizeof work:sizeof(Sound37),write);
+    return store37((scene37?120:8*st.inst)+index37,&work,scene37?sizeof work:sizeof(Sound37),write);
 }
 static void preview37(void){
-    confirm37=cursor37=0;status37=0;
+    confirm37=0;status37=0;
     available37=slot37(0);
     if(available37<=0){
         for(unsigned i=0;i<sizeof work;i++)((uint8_t*)&work)[i]=0;
@@ -94,6 +96,10 @@ static void preview37(void){
         while(p<work.part[0].name+10)*p++=' ';
     }
     work.part[0].name[10]=0;
+    for(int i=0;i<11;i++){
+        savedName37[i]=work.part[0].name[i];
+        if(naming37)work.part[0].name[i]=draftName37[i];
+    }
     if(available37<0)status37="FLASH ERROR";
 }
 static int sceneBits,recordCount,dirty37;
@@ -157,7 +163,7 @@ static void mode37(int action){
         return;
     }
     scene_mode=0;ch_quiet();
-    if(pad_mode){pad_mode=0;h1_toast("KEY TRIGGER");return;}
+    if(pad_mode){perf_set_mode(PERF_SINGLE);return;}
     perf_set_mode(PERF_CHORD);ch[0]=pad_mode=1;
     h1_toast("CHORD PADS");
 }
@@ -181,7 +187,7 @@ static void preset37(int d){
             set_algo(pos);name_t=9;h1_toast(insts[i]->algo[pos]);return;
         }
         int j=pos-n;
-        if(store37((i>=15?138+8*(i-15):8*i)+j,&s,sizeof s,0)!=1||!goodSound(&s)||s.inst!=i)continue;
+        if(store37(8*i+j,&s,sizeof s,0)!=1||!goodSound(&s)||s.inst!=i)continue;
         if(!user37[i])sound37(prior+i,i,0);
         ch_quiet();sound37(&s,i,1);user37[i]=j+1;
         perf_focus_view(perf_focus,1);name_t=9;s.name[10]=0;
@@ -204,6 +210,7 @@ static void recall37(int i){
     work.part[0].name[10]=0;h1_toast(work.part[0].name);
 }
 static void lib_enter(int scene){
+    if(!lib_open){cursor37=naming37=0;}
     lib_open=1;scene37=scene;index37=0;
     int n=scene?16:8;
     for(int i=0;i<n;i++){
@@ -214,12 +221,12 @@ static void lib_enter(int scene){
 }
 static void commit37(void){
     if(available37<0)return;
-    if(available37&&!confirm37){confirm37=1;status37="REPLACE? BT AGAIN";return;}
+    if(available37&&!confirm37){confirm37=1;status37="CONFIRM   BT";return;}
     if(!h1_silent()){status37="WAIT FOR SILENCE + BT";return;}
     if(needs_save)queue37();
     snapshot37(0);
     int rc=slot37(1);
-    if(rc!=1){preview37();status37=rc==-2?"NO FREE SECTOR":"SAVE FAILED";return;}
+    if(rc!=1){confirm37=0;status37=rc==-2?"NO FREE SECTOR":"SAVE FAILED";return;}
     if(scene37){sceneBits|=1<<index37;last_scene=index37;}
     else{
         int i=st.inst;
@@ -238,8 +245,9 @@ static int lib_button(int b,int down){
     return 1;
 }
 static void lib_turn(int e,int d){
+    if(!d)return;
     int step=d>0?1:-1;
-    confirm37=0;status37=0;
+    confirm37=0;status37=available37<0?"FLASH ERROR":0;
     if(e==H1_ENC_K1||e==H1_ENC_SELECT){lib_enter(d>0);return;}
     if(e==H1_ENC_K2||e==H1_ENC_PRESET){
         int n=scene37?16:8;
@@ -250,22 +258,36 @@ static void lib_turn(int e,int d){
         int i=0,n=sizeof letters-1;
         while(i<n&&letters[i]!=*p)i++;
         *p=letters[(i+step+n)%n];
+        naming37=1;
+        for(int j=0;j<11;j++)draftName37[j]=work.part[0].name[j];
     }
 }
 static void lib_draw(void){
-    char title[36],caret[2]={0,0};
-    put_i(put_s(title,scene37?"SAVE SCENE ":"SAVE USER "),index37+1);
-    fit_text(120,12,title,21,222,1);
-    fit_text(120,45,scene37?part_modes[perf_mode]:insts[st.inst]->name,13,220,.8f);
-    for(int i=0;i<10;i++){
-        caret[0]=work.part[0].name[i];fit_text(21+i*22,77,caret,19,20,1);
+    char slot[20],caret[2]={0,0},old[24];
+    put_s(put_i(put_s(slot,scene37?"SCENE ":"USER "),index37+1),scene37?" / 16":" / 8");
+    fit_text(62,10,slot,16,112,1);
+    fit_text(178,12,scene37?part_modes[perf_mode]:insts[st.inst]->name,13,100,.85f);
+    g_rect(10,34,220,1,.5f);
+    if(available37>0)put_s(put_s(old,"IN SLOT  "),savedName37);
+    fit_text(120,43,confirm37?"OVERWRITE":available37>0?old:available37<0?"READ ERROR":"EMPTY SLOT",13,218,.85f);
+    if(confirm37){
+        fit_text(120,70,"CURRENT NAME",11,216,.75f);
+        fit_text(120,99,savedName37,20,216,1);
+        fit_text(120,130,"NEW NAME",11,208,.7f);
+        fit_text(120,150,work.part[0].name,20,216,1);
+    }else{
+        fit_text(120,70,"NEW NAME",11,210,.75f);
+        for(int i=0;i<10;i++){
+            caret[0]=work.part[0].name[i];
+            fit_text(21+i*22,90,caret,19,20,1);
+            g_rect(12+i*22,115,18,i==cursor37?4:1,i==cursor37?1:.32f);
+        }
+        fit_text(120,132,"TYPE K5    SLOT PAD/K4/K6",11,218,.9f);
+        fit_text(120,154,"CURSOR K7    LETTER K8",11,218,.9f);
     }
-    g_rect(12+cursor37*22,101,18,3,1);
-    fit_text(120,116,status37?status37:available37?"OCCUPIED":"EMPTY",13,222,1);
-    fit_text(120,144,"BT SAVE   PATCH EXIT",15,222,1);
-    fit_text(120,179,"PAD OR K4   SLOT",11,222,.85f);
-    fit_text(120,199,"K5   USER / SCENE",11,222,.85f);
-    fit_text(120,218,"K7 K8   NAME",11,222,.85f);
+    g_rect(10,181,220,1,.55f);
+    fit_text(120,190,status37?status37:available37?"REVIEW REPLACE   BT":"SAVE   BT",15,218,1);
+    fit_text(120,216,"CANCEL   PATCH",12,218,.8f);
 }
 static int pad37(int key,int down){
     if(key<37){
