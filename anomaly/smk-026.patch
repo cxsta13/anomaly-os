@@ -1,0 +1,512 @@
+--- a/core/inst_urchin.c
++++ b/core/inst_urchin.c
+@@ -1,130 +1,65 @@
+-/* h1 - URCHIN: the FM instrument. Two modulators crossfading under one carrier, eight ways to
+- * wire them, and a spiny round thing whose outline is itself an FM waveform wrapped in a circle.
+- *
+- *   K1 RATIO   which overtones the modulator adds      the wiggles riding on his spines
+- *   K2 DEPTH   how hard it modulates                   how long and how bent the spines are
+- *   K3 FUZZ    modulator feedback, towards noise       his outline bristles
+- *   K4 TAIL    how long the brightness (and the note) rings on       rings nested inside him, and
+- *                                                      how far the echoes of each note travel
+- * Every note pushes a spine out at its place on the clock of twelve pitches, so a chord is a shape.
+- */
++/* MUTANT: poly brass. Keep the historical symbol and eight algorithm slots. */
+ #include "internal.h"
+ #include "dsp.h"
+ 
+-/* ---- sound ------------------------------------------------------------------------------ */
+-typedef struct UAlgo {
+-    f32 crat;                    /* carrier ratio */
+-    f32 rat[6];                  /* RATIO walks through these */
+-    f32 idx;                     /* modulation at full DEPTH, in turns */
+-    f32 adec;                    /* how fast the note itself dies, 0 = it sustains */
+-    f32 matt;                    /* seconds for the modulation to arrive (brass) */
+-    uint8_t mode;                /* 0 plain, 1 two carriers, 2 organ stack, 3 ring, 4 carrier feedback */
+-} UAlgo;
+-
+-static const UAlgo UA[NALGO] = {
+-    /* KEYS  */ {1.0f, {1.0f, 2.0f, 3.0f, 5.0f, 7.0f, 14.0f}, 0.50f, 0.9f, 0.0f, 0},
+-    /* BELL  */ {1.0f, {1.41f, 2.0f, 2.76f, 3.5f, 5.4f, 7.1f}, 0.60f, 0.7f, 0.0f, 1},
+-    /* BASS  */ {0.5f, {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f}, 0.90f, 0.25f, 0.0f, 0},
+-    /* BRASS */ {1.0f, {0.5f, 1.0f, 1.0f, 2.0f, 3.0f, 4.0f}, 0.70f, 0.0f, 0.07f, 1},
+-    /* ORGAN */ {1.0f, {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f}, 0.35f, 0.0f, 0.0f, 2},
+-    /* GLASS */ {1.0f, {4.0f, 5.0f, 6.0f, 7.0f, 9.0f, 11.0f}, 0.38f, 0.5f, 0.0f, 1},
+-    /* METAL */ {1.0f, {1.5f, 2.33f, 3.14f, 4.71f, 6.3f, 8.2f}, 0.70f, 0.8f, 0.0f, 3},
+-    /* CHAOS */ {1.0f, {0.5f, 1.01f, 1.99f, 3.03f, 5.1f, 7.77f}, 1.00f, 0.0f, 0.0f, 4},
++/* Pulse share, second oscillator level and interval, sub, rise and fall
++ * in seconds, sustained filter contour, resonance and filter drive. */
++typedef struct {f32 pulse,second,ratio,sub,rise,fall,hold,q,drive;} Horn;
++static const Horn horns[8]={
++ {.48f,.12f,1,.22f,.042f,.30f,.26f,.86f,1.22f},
++ {.05f,.86f,1,.09f,.024f,.22f,.32f,.97f,1.51f},
++ {.68f,.26f,1,.08f,.006f,.092f,.04f,1.23f,1.44f},
++ {.15f,.74f,1,.15f,.014f,.17f,.21f,1.18f,1.58f},
++ {.34f,.50f,1,.34f,.084f,.45f,.36f,.73f,1.10f},
++ {.22f,.48f,2,.06f,.032f,.27f,.32f,.91f,1.33f},
++ {.76f,.38f,1,.12f,.17f,.52f,.61f,.82f,1.12f},
++ {.09f,.82f,.5f,.23f,.018f,.26f,.14f,1.08f,1.70f}
+ };
+-
+-static struct {
+-    int algo;
+-    f32 ra, rb, wb;              /* the two modulator slots and the weight of the second */
+-    f32 index, fb, mrate, floor, along;
+-} B;
+-
+-static void urchin_block(const Blk *b)
+-{
+-    const UAlgo *a = &UA[b->algo];
+-    f32 x = b->k[0] * 4.999f, fr, t = b->k[3];
+-    int i = (int)x;
+-    fr = x - (f32)i;
+-    B.algo = b->algo;
+-    /* even ratios live in slot A, odd ones in slot B: a slot only changes ratio while it is silent */
+-    B.ra = a->rat[2 * ((i + 1) / 2)];
+-    B.rb = a->rat[2 * (i / 2) + 1];
+-    B.wb = (i & 1) ? 1.0f - fr : fr;
+-    B.index = b->k[1] * sqrtfx(b->k[1]) * a->idx;
+-    B.fb = b->k[2] * b->k[2] * 0.3f;
+-    B.mrate = 1.0f / (0.04f * exp2fx(t * 7.0f));          /* 40 ms .. 5 s */
+-    B.floor = t > 0.96f ? 1.0f : 0.06f + 0.5f * t * t;
+-    B.along = exp2fx(2.0f - t * 4.0f);                    /* the note's own decay: 4x .. 1/4x */
++const uint8_t horn_knobs[8][4]={
++ {56,42,39,50},{63,47,48,35},{38,66,19,10},{49,65,38,24},
++ {43,39,27,60},{60,38,34,41},{49,45,61,80},{46,61,24,20}
++};
++static void block(const Blk *b){(void)b;}
++static void strike(Voice *v,const Blk *b){
++ (void)b;
++ if(v->env<.001f){
++  for(int i=0;i<5;i++)v->s[i]=0;
++  v->ph[0]=v->r1;v->ph[1]=fractf(v->r1+.12f+.22f*v->r2);
++  v->ph[2]=v->r2;v->ph[3]=.5f*v->r1;
++ }
+ }
+-
+-static void urchin_note(Voice *v, const Blk *b)
+-{
+-    (void)b;
+-    if (v->env < 0.001f) {
+-        v->ph[0] = v->ph[1] = v->ph[2] = v->ph[3] = 0.0f;
+-        v->s[0] = v->s[1] = v->s[2] = v->s[3] = 0.0f;
+-        v->s[4] = 1.0f;
+-    }
++static void render(Voice *v,const Blk *b,f32 *out,int n){
++ const Horn *h=&horns[b->algo];
++ f32 time=b->k[3], spread=b->k[2],dt=n*b->isr;
++ f32 attack=h->rise*(.26f+time*time*3.6f);
++ f32 shape=v->age<attack?smooth01(v->age/attack):
++    h->hold+(1-h->hold)*exp2fx(-(v->age-attack)/h->fall);
++ f32 lfo=tsin(v->ph[2]);
++ v->ph[2]=fractf(v->ph[2]+dt*(.31f+.24f*v->r2));
++ f32 note=v->pitch+b->bend;
++ f32 scoop=.28f*(1-time)*exp2fx(-v->age*48);
++ f32 d=mtof(note-scoop)*b->isr;
++ f32 drift=spread*(.0007f+.007f*spread+.0008f*lfo);
++ f32 da=minf(.44f,d*(1-.48f*drift)), db=minf(.44f,d*h->ratio*(1+.52f*drift));
++ f32 duty=.43f+.04f*(v->r2-.5f)+.105f*spread*lfo;
++ f32 oct=(note-60)*.037f+5.6f*b->k[0]+4.6f*shape*b->k[1]*(.64f+.36f*v->vamp);
++ Svf f;svf_set(&f,90.f*exp2fx(oct),h->q,b->isr);
++ f32 pa=v->ph[0],pb=v->ph[1],ps=v->ph[3];
++ f32 gain=h->drive/(1+h->second+h->sub), rise=.18f+.82f*smooth01(v->age/attack);
++ f32 amp=v->s[4],step=(rise-amp)/n;
++ for(int j=0;j<n;j++){
++  f32 a=saw_bl(pa,da),square=pulse_bl(pa,da,duty);
++  f32 x=gain*((1-h->pulse)*a+h->pulse*.72f*square+h->second*saw_bl(pb,db)+h->sub*tsin(ps));
++  f32 lp,bp,y;
++  SVF_TICK(f,v->s,x,lp,bp);
++  SVF_TICK(f,v->s+2,lp,y,bp);
++  out[j]=softclip(y+.08f*bp)*amp;
++  amp+=step;pa=fractf(pa+da);pb=fractf(pb+db);ps=fractf(ps+da*.5f);
++ }
++ v->ph[0]=pa;v->ph[1]=pb;v->ph[3]=ps;v->s[4]=rise;
+ }
+-
+-static void urchin_render(Voice *v, const Blk *b, f32 *out, int n)
+-{
+-    const UAlgo *a = &UA[B.algo];
+-    f32 pitch = v->pitch + b->bend, f, dc, da, db, dd;
+-    f32 ks = clampf(exp2fx((60.0f - pitch) * (1.0f / 24.0f)), 0.3f, 1.6f);
+-    f32 menv, I = v->s[0], I1, dI, amp = v->s[4], amp1, damp;
+-    f32 pc = v->ph[0], pa = v->ph[1], pb = v->ph[2], pd = v->ph[3];
+-    f32 za = v->s[1], zb = v->s[2], zo = v->s[3], wa = 1.0f - B.wb, wb = B.wb, fb = B.fb;
+-    int i, mode = a->mode;
+-
+-    if (mode == 4)                               /* CHAOS never plays it straight */
+-        pitch += 0.35f * tsin(v->age * (3.0f + 5.0f * v->r1)) * v->r2;
+-    f = mtof(pitch);
+-    dc = minf(f * a->crat * b->isr, 0.45f);
+-    da = minf(f * B.ra * b->isr, 0.45f);
+-    db = minf(f * B.rb * b->isr, 0.45f);
+-    dd = minf(dc * (mode == 3 ? 3.53f : 1.0035f), 0.45f);
+-
+-    menv = B.floor + (1.0f - B.floor) * exp2fx(-v->age * B.mrate * 1.4427f);
+-    if (a->matt > 0.0f)
+-        menv *= 0.25f + 0.75f * sat(v->age / a->matt);
+-    I1 = B.index * ks * menv * VEL_FM(v);        /* (played softer, less bright) */
+-    dI = (I1 - I) / (f32)n;
+-    amp1 = a->adec > 0.0f ? exp2fx(-v->age * a->adec * B.along * (0.5f + 0.5f / ks)) : 1.0f;
+-    damp = (amp1 - amp) / (f32)n;
+-
+-    for (i = 0; i < n; i++) {
+-        f32 ma = tsin(pa + fb * za), mb = tsin(pb + fb * zb), mod, o;
+-        za = 0.5f * (za + ma);
+-        zb = 0.5f * (zb + mb);
+-        mod = (wa * ma + wb * mb) * I;
+-        switch (mode) {
+-        default: o = tsin(pc + mod); break;
+-        case 1: o = 0.5f * (tsin(pc + mod) + tsin(pd + mod)); break;
+-        case 2: o = 0.5f * tsin(pc + 0.3f * mod) + 0.32f * tsin(2.0f * pc + mod) + 0.2f * tsin(4.0f * pc + mod); break;
+-        case 3: o = 1.4f * tsin(pc + mod) * (0.35f + 0.65f * tsin(pd)); break;
+-        case 4:
+-            o = tsin(pc + mod + 0.22f * zo * (0.3f + I));
+-            zo = 0.5f * (zo + o);
+-            break;
+-        }
+-        out[i] = o * amp;
+-        I += dI;
+-        amp += damp;
+-        pc += dc; if (pc >= 1.0f) pc -= 1.0f;
+-        pa += da; if (pa >= 1.0f) pa -= 1.0f;
+-        pb += db; if (pb >= 1.0f) pb -= 1.0f;
+-        pd += dd; if (pd >= 1.0f) pd -= 1.0f;
+-    }
+-    v->ph[0] = pc; v->ph[1] = pa; v->ph[2] = pb; v->ph[3] = pd;
+-    v->s[0] = I; v->s[1] = za; v->s[2] = zb; v->s[3] = zo; v->s[4] = amp;
+-}
+-
+-const InstDef inst_urchin = {
+-    "MUTANT",
+-    {199, 211, 99},
+-    {"RATIO", "DEPTH", "FUZZ", "TAIL"},
+-    {"KEYS", "BELL", "BASS", "BRASS", "ORGAN", "GLASS", "METAL", "CHAOS"},
+-    {{20, 45, 8, 45}, 0, {0, 40, 60, 30}, {0, 55, 0, 0}, {18, 3, 20, 50}, {0, 3, 1, 60}, {0, 0, 0}},
+-    0.26f,
+-    urchin_block, urchin_note, urchin_render, 0, 0,
+-};
++const InstDef inst_urchin={
++ "MUTANT",{199,211,99},{"CUTOFF","CONTOUR","SPREAD","SWELL"},
++ {"DCO","TWIN","STAB","BRASS","MELLOW","OCTAVE","SWELL","BARITONE"},
++ {{56,42,39,50},0,{4,48,80,29},{0,55,0,0},{0,3,15,50},{0,3,1,60},{0,0,0}},
++ .61f,block,strike,render,0,0};
+--- a/core/inst_ink.c
++++ b/core/inst_ink.c
+@@ -60,7 +60,7 @@
+         }
+         pitch = v->s[4];
+     }
+-    ink_pitch[v->idx] = pitch - b->bend;
++    if(v==&voices[v->idx]) ink_pitch[v->idx] = pitch - b->bend;
+     if (algo == 4) pitch += 12.0f;
+     d = minf(mtof(pitch) * b->isr, 0.45f);
+     cut = 500.0f * exp2fx(I.press * 4.6f + (pitch - 60.0f) * (1.0f / 16.0f) + 1.2f * exp2fx(-v->age * 7.0f));
+--- a/core/synth.c
++++ b/core/synth.c
+@@ -37,7 +37,7 @@
+     /* KOI    */ {1.000f, 1.000f, 1.189f, 1.189f, 1.122f, 1.000f, 0.750f, 1.259f, 0.000f},
+     /* HAUNT  */ {0.794f, 0.841f, 0.750f, 1.679f, 0.668f, 1.413f, 1.000f, 1.000f, 0.000f},
+     /* TIDE   */ {1.000f, 1.000f, 1.334f, 1.259f, 0.891f, 1.334f, 1.259f, 0.841f, 0.000f},
+-    /* URCHIN */ {1.000f, 1.122f, 0.891f, 1.122f, 1.413f, 1.189f, 1.189f, 1.000f, 0.000f},
++    /* MUTANT */ {1,.52f,.45f,.52f,1.10f,.59f,.67f,.48f},
+     /* MAMMOTH */ {1,1,1,1,1,1,1,1},
+     /* LAVA   */ {0.841f, 0.794f, 1.000f, 0.891f, 1.000f, 0.891f, 1.496f, 1.000f, 1.426f},
+     /* KNOT   */ {1.000f, 0.891f, 1.000f, 0.668f, 0.841f, 1.259f, 0.841f, 0.841f, 0.000f},
+@@ -303,6 +303,11 @@
+ }
+ int eng_vcap(void) { return vcap; }
+ static int voice_key(const Voice *v);
++/* One short outgoing oscillator per part, never an extra allocated key.
++ * Keep velocity filtering before the equal-gain overlap. */
++#define JOIN_FRAMES (4*CTRL)
++typedef struct {Voice old; unsigned left; uint32_t serial;} Join;
++static Join joins[2];
+ static void voice_on_part(int note, int part, int seq, int lay, int vel)
+ {
+     Voice *v = 0;
+@@ -359,7 +364,16 @@
+      * current pitch even if the last transition was still in progress. */
+     if (held)
+         from = held->pitch;
+-    was = v->stage ? v->last : 0.0f;
++    int single=part_mono(inst);
++    Join *join=&joins[role];
++    int overlap=single && v->stage && v->part==part && !seq && !v->seq;
++    if(overlap && !(join->left==JOIN_FRAMES && join->old.idx==v->idx && join->serial==v->serial)){
++        join->old=*v;
++        join->left=JOIN_FRAMES;
++    }
++    if(overlap){join->serial=v->serial+1;v->tail=0;}
++    else if(join->old.idx==v->idx)join->left=0;
++    was = v->stage && !overlap ? v->last : 0.0f;
+     if (v->part && PART_INST(v->part) != inst) {
+         uint32_t serial = v->serial;
+         uint8_t idx = v->idx, *p = (uint8_t *)v;
+@@ -375,6 +389,7 @@
+     v->lay = (uint8_t)lay;
+     const uint8_t *mono=inst==MAM?mamm[PART_ALGO(part)][5]:0;
+     int tied=held && (mono?mono[2]:(audio_mode==PERF_CHORD && role && glide_cfg[0]==2));
++    if(overlap && held && inst==INST_VENOM)tied=1;
+     if(mono)vel=127-(127-vel)*mono[3]/100;
+     vel_set(v, vel);
+     v->target = (f32)note + (audio_mode?12*((int)perf_tune[role]-2):0);
+@@ -403,7 +418,7 @@
+     /* (a closed layer's note starts on the layer's own settings, as it then sounds: an instrument that reads
+      * its knobs at the note, as TILT's BOUNCE does, would take the hand's otherwise, #52) */
+     b = voice_key(v) >> 8 ? lay_set(part, lay) : part_set(part);
+-    if(mono)v->pan=0;
++    if(single)v->pan=0;
+     if(!tied || (mono && mono[1]))insts[inst]->note(v, b);
+     v->serial++;
+     if (inst == cur_i) {
+@@ -1508,6 +1523,7 @@
+     sus_keep[0] = sus_keep[1] = sus_keep[2] = sus_keep[3] = 0;
+     sus_on = 0;
+     arp_release();
++    joins[0].left=joins[1].left=0;
+     phys_down = 0; bass_count=0; mono_count[0]=mono_count[1]=0;
+     for (i = 0; i < NVOICE; i++)
+         if (voices[i].stage) {
+@@ -2175,6 +2191,30 @@
+                 gr = g * pr;
+                 de = (e1 - e0) * (1.0f / (f32)CTRL);
+                 vk = v->vk;
++                Join *join=&joins[part_role(inst)];
++                if(join->left && join->old.idx==i && join->serial==v->serial && join->old.part==v->part){
++                    Voice *o=&join->old;
++                    f32 prior[CTRL],oldGain=def->gain*m->vol*algo_gain[inst][PART_ALGO(v->part)]*lg*o->vamp;
++                    def->render(o,b,prior,CTRL);
++                    o->age+=vj.dt;
++                    for(n=0;n<CTRL;n++){
++                        f32 u=prior[n]*o->env,z=tmp[n]*e0;
++                        e0+=de;
++                        o->vlp[0]+=(u-o->vlp[0])*o->vk;
++                        o->vlp[1]+=(o->vlp[0]-o->vlp[1])*o->vk;
++                        v->vlp[0]+=(z-v->vlp[0])*vk;
++                        v->vlp[1]+=(v->vlp[0]-v->vlp[1])*vk;
++                        f32 mix=smooth01(1.f-join->left*(1.f/JOIN_FRAMES));
++                        s=lerpf(oldGain*o->vlp[1],g*v->vlp[1],mix);
++                        bl[n]+=s*pl;br[n]+=s*pr;
++                        join->left--;
++                    }
++                    v->last=s;
++                    if(v->stage==4 && v->env<=0 && !join->left){
++                       v->stage=0;v->last=v->vlp[0]=v->vlp[1]=0;
++                    }
++                    continue;
++                }
+                 if (v->declick) {                /* taken over: the new note starts where the old one was */
+                     f32 s0 = tmp[0] * e0;
+                     if (vk < 1.0f) {
+@@ -2421,7 +2461,7 @@
+ 
+ SMALL void eng_init(uint32_t sample_rate)
+ {
+-    bass_count=0;
++    joins[0].left=joins[1].left=0; bass_count=0;
+     int i;
+     if (sample_rate) {                           /* 0: keep the rate (a state load) */
+         SR = (f32)sample_rate;
+--- a/core/h1.c
++++ b/core/h1.c
+@@ -7,7 +7,7 @@
+     for (a = 0; a < NALGO; a++)
+         if (algo < 0 || a == algo)
+             for (k = 0; k < 4; k++)
+-                KNOBS(inst, a)[k] = inst==10 && a<8 ? oracle_knobs[a][k] : inst==MAM && a<8 ? mamm_knobs[a][k] : inst==INST_ALCHEMIST && a<9 ? alchemist_knobs[a][k] : insts[inst]->def.knob0[k];
++                KNOBS(inst, a)[k] = inst==INST_BRASS && a<8 ? horn_knobs[a][k] : inst==10 && a<8 ? oracle_knobs[a][k] : inst==MAM && a<8 ? mamm_knobs[a][k] : inst==INST_ALCHEMIST && a<9 ? alchemist_knobs[a][k] : insts[inst]->def.knob0[k];
+ }
+ 
+ volatile int test_hz;
+--- a/core/internal.h
++++ b/core/internal.h
+@@ -9,6 +9,9 @@
+ #define NSTEP 64                 /* the step sequencer's pattern, at most */
+ #define NSNOTE 8                 /* notes a step holds, at most */
+ #define NINST 15
++#define INST_BRASS 5
++#define INST_VENOM 9
++extern const uint8_t horn_knobs[8][4];
+ #define MAM 6
+ #define INST_DUB 12
+ #define INST_ALCHEMIST 13
+--- a/core/fx.c
++++ b/core/fx.c
+@@ -15,7 +15,8 @@
+ typedef struct {
+     f32 line[TANK_SIZE], diffuser[2][2][241], early[128];
+     f32 low[8], last[2], dc, high;
+-    uint16_t pos[8], ap[2][2], head;
++    uint16_t pos[8], ap[2][2], head, extra[2];
++    f32 phase[2];
+     int idle;
+     f32 damp_s, input_s;
+ } Tank;
+@@ -32,6 +33,16 @@
+     return y;
+ }
+ 
++/* Another diffusion stage uses the unused ends of the two input
++ * allpasses: 139 + 97 <= 241. No additional delay buffers. */
++static inline f32 scatter(Tank *v,int c,f32 x){
++    f32 *p=v->diffuser[c][0]+139;
++    unsigned i=v->extra[c],len=c?97u:79u;
++    f32 y=p[i]+.57f*x;
++    p[i]=x-.57f*y;
++    v->extra[c]=i+1==len?0:i+1;
++    return y;
++}
+ static f32 tone_s[2][2][2], tone_k[2] = {1.f,1.f};
+ static int tone_mode[2];
+ static f32 SRf = 44100.0f;
+@@ -63,7 +74,8 @@
+     if(motion==1 && q[1][3])rate=bpm/60.0f*exp2fx((f32)(q[1][1]/17)-3);
+     if(motion!=motion_last[rack_id]){
+         motion_filled[rack_id]=0;
+-        phase[rack_id]=crush_mix[rack_id]=0;
++        phase[rack_id]=0.f;
++        crush_mix[rack_id]=0.f;
+         chorus_lp[rack_id][0]=chorus_lp[rack_id][1]=0;
+         motion_last[rack_id]=motion;
+     }
+@@ -82,6 +94,7 @@
+         tape_mix[id]+=.005f*((color?cm:0.f)-tape_mix[id]);
+         int sample=0;
+         if(motion==2){
++            /* One fractional clock for both channels preserves stereo timing. */
+             phase[id]+=clock;
+             sample=!motion_filled[id] || phase[id]>=1.f;
+             if(sample)phase[id]=motion_filled[id]?fractf(phase[id]):0.f;
+@@ -90,6 +103,7 @@
+         for(c=0;c<2;c++){
+             f32 x=*ch[c];
+             if(color || tape_mix[id]>.00001f){
++                /* Pre-emphasis into a soft knee, followed by tape head loss. */
+                 bias_lp[id][c]+=.24f*(x-bias_lp[id][c]);
+                 f32 hot=x+.32f*drive*(x-bias_lp[id][c]);
+                 f32 y=softclip(hot*gain)*makeup;
+@@ -98,12 +112,14 @@
+             }
+             if(motion==1){
+                 f32 wave=tsin(motion_ph[rack_id]+c*0.25f);
++                {
+                     /* 15 and 23 ms, staggered heads with independent stereo offsets. */
+                     f32 a0=motion_read(c,660.f+chorus_span[rack_id]*wave);
+                     f32 a1=motion_read(c,915.f+.79f*chorus_span[rack_id]*tsin(motion_ph[rack_id]+.39f+c*.19f));
+                     motion_write(c,x);
+                     chorus_lp[rack_id][c]+=.58f*(.54f*a0+.46f*a1-chorus_lp[rack_id][c]);
+                     x+=depth*(.56f*chorus_lp[rack_id][c]-.22f*x);
++                }
+             }else if(motion==2){
+                 if(sample){
+                     f32 u=clampf(x,-1.f,1.f-step)*scale;
+@@ -238,6 +254,8 @@
+             tl+=blend*(echo_read(sync_old[a]+(t-echo_t[a]))-tl);
+             sync_x[a]=maxf(0.f,sync_x[a]-2.f/(.032f*SRf));
+         }
++        /* A second playback head widens the return without feeding back
++           into the record head. Mid stays identical when summed to mono. */
+         tr=tl-side;
+         f32 mid=tl;
+         tl+=side;
+@@ -262,6 +280,7 @@
+         echo_or[rack_id] = tr;
+     }
+ 
++    /* Independent stereo plates, each with eight feedback paths. */
+     Tank *v=&tanks[a];
+     x=vt?rack[3][3]*.01f:0.f;
+     wet=x*(.46f+.46f*x);
+@@ -279,6 +298,13 @@
+         room=.25f;
+     }else v->idle=0;
+     f32 gain=3.28f;
++    /* Two slow fractional reads break up stationary ringing. */
++    f32 mod[2],step[2];
++    for(c=0;c<2;c++){
++        mod[c]=1.95f+1.87f*tsin(v->phase[c]);
++        v->phase[c]=fractf(v->phase[c]+(c?.31f:.23f)*CTRL/SRf);
++        step[c]=(1.95f+1.87f*tsin(v->phase[c])-mod[c])*(2.f/CTRL);
++    }
+     for(n=0;n<CTRL;n+=2){
+         wet_s[a]+=(wet-wet_s[a])*.006f;
+         v->damp_s+=(bandwidth-v->damp_s)*.006f;
+@@ -293,16 +319,23 @@
+         f32 input[2],y[8];
+         for(c=0;c<2;c++){
+             f32 u=v->early[(h-103-19*c)&127];
+-            input[c]=diffuse(v,c,0,127+12*c,u,.67f);
++            input[c]=scatter(v,c,diffuse(v,c,0,127+12*c,u,.67f));
+         }
+         f32 *b=v->line;
+         for(int i=0;i<8;i++){
+             f32 tap=b[v->pos[i]];
++            if(i==2 || i==7){
++                int j=i==7,k=(int)mod[j],idx=v->pos[i]+k;
++                if(idx>=lengths[i])idx-=lengths[i];
++                tap=lerpf(b[idx],b[idx+1==lengths[i]?0:idx+1],mod[j]-k);
++                mod[j]+=step[j];
++            }
+             v->low[i]+=v->damp_s*(tap-v->low[i]);
+             y[i]=v->low[i];
+ 
+             b+=lengths[i];
+         }
++        /* Cross-couple the stereo banks with a normalized Hadamard. */
+         f32 path[8];
+         {
+             for(int i=0;i<8;i+=4){
+@@ -313,6 +346,12 @@
+                 path[(i+3)^4]=(q-d)*.5f;
+             }
+         }
++        /* Final orthogonal butterfly mixes all eight paths each trip. */
++        for(int i=0;i<4;i++){
++            f32 a0=path[i],a1=path[i+4];
++            path[i]=.70710678f*(a0+a1);
++            path[i+4]=.70710678f*(a0-a1);
++        }
+         b=v->line;
+         for(int i=0;i<8;i++){
+             unsigned idx=v->pos[i];
+--- /dev/null
++++ b/tests/test-brass.c
+@@ -0,0 +1,38 @@
++#include "internal.h"
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++static int32_t buf[256];
++static void run(int n){while(n--)h1_render(buf,128);}
++static Voice *current(int note){
++ Voice *v=0;
++ for(int i=0;i<NVOICE;i++)if(voices[i].stage&&voices[i].gate){
++  assert(!v && voices[i].note==note);v=&voices[i];
++ }
++ assert(v && v->pan==0);return v;
++}
++int main(void){
++ h1_init(44100);h1_control_set(H1_ENC_ALGO,3);run(50);
++ assert(st.inst==INST_BRASS && NALGOS(st.inst)==8);
++ for(int a=0;a<8;a++){
++  h1_control_set(H1_ENC_PRESET,a);run(10);
++  for(int j=0;j<4;j++)assert(KNOBS_NOW(st.inst)[j]==horn_knobs[a][j]);
++  for(int n=48;n<=60;n+=4)h1_midi(144,n,100);
++  run(96);
++  int gates=0;
++  for(int i=0;i<NVOICE;i++)gates+=voices[i].stage && voices[i].gate;
++  assert(gates==4);
++  for(int n=48;n<=60;n+=4)h1_midi(128,n,0);
++  run(80);
++ }
++ h1_control_set(H1_ENC_ALGO,12);run(60);assert(st.inst==INST_VENOM);
++ glide[st.inst][2]=1;
++ for(int a=0;a<8;a++){
++   h1_control_set(H1_ENC_PRESET,a);run(32);
++   h1_midi(144,44,127);run(74);Voice *v=current(44);f32 age=v->age;
++   h1_midi(144,80,48);run(1);assert(current(80)==v&&v->age>age);
++   h1_midi(128,80,0);run(1);assert(current(44)==v&&v->age>age&&v->vel==127);
++   h1_midi(128,44,0);run(8);assert(!v->gate);
++ }
++ puts("MUTANT 4-note brass and VENOM legato continuity PASS");
++}

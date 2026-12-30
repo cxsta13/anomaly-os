@@ -129,3 +129,11 @@ static void fm1_main(void){
         padled_flush();
     }
 }
+static int erase37(uint32_t a){
+    uint32_t took,f=irq_save();
+    audio_silence();
+    int rc=FL_FAR(fl_erase4k_ram)(a,&took);
+    irq_restore(f);
+    return rc;
+}
+#include "store.h"

@@ -6,6 +6,7 @@ here=P(__file__).resolve().parent
 core=P('firmware/anomaly')
 shutil.copytree(P(sys.argv[1])/'core',core,dirs_exist_ok=True)
 src=P('firmware/src')
+shutil.copy(here/"store.h",src)
 def cut(s,a,b):return s[s.index(a):s.index(b,s.index(a))]
 main=(src/'main.c').read_text()
 audio=(src/'audio.c').read_text()
@@ -48,12 +49,12 @@ edit(ld,'LENGTH = 72K','LENGTH = 108K')
 edit(ld,'0x01C1A000, LENGTH = 0x5A000','0x01C23000, LENGTH = 0x51000')
 p=P('tools/build.py')
 edit(p,'FW / "src" / "felucca.c", "-o"', 'FW / "src" / "anomaly37.c", "-o"')
-edit(p,'flags.append(f\'-DFELUCCA_ID=', 'flags.extend(["-Ifirmware/anomaly","-DH1_DEVICE=1",\'-DH1_RELEASE="0.25.0-test"\'])\n    flags.append(f\'-DFELUCCA_ID=')
+edit(p,'flags.append(f\'-DFELUCCA_ID=', 'flags.extend(["-Ifirmware/anomaly","-DH1_DEVICE=1",\'-DH1_RELEASE="0.26.0-test"\'])\n    flags.append(f\'-DFELUCCA_ID=')
 edit(p,'           cmain)', '''           cmain, *(("cc",*flags,"-c",f,"-o",OUT/("a_"+f.stem+".o")) for f in sorted((FW/"anomaly").glob("*.c"))))''')
 edit(p,'OUT / "felucca.o", "-o", elf)', 'OUT / "felucca.o", *sorted(OUT.glob("a_*.o")), "-o", elf)')
 edit(p,'if not (FW / "engines" / "src" / "felucca_engine.h").exists():','if not (FW / "anomaly" / "h1.h").exists():')
 edit(p,'ex.submit(generate)','ex.submit(lambda: None)')
-edit(p,'"smk37": "felucca-smk37"','"smk37": "anomaly-smk37-pro-0.25.0-test"')
+edit(p,'"smk37": "felucca-smk37"','"smk37": "anomaly-smk37-pro-0.26.0-test"')
 edit(p,'PRODUCT = fm1pkg_make.BOARDS[BOARD][2]', 'assert BOARD=="smk37" and model=="pro"\n    PRODUCT = "SMK-37 Pro_923"')
 # Distinguish the application from the upstream board firmware. Keep the updater identity.
 edit(src/'usb.c',"{16, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0}", "{24, 3, 'A',0,'N',0,'O',0,'M',0,'A',0,'L',0,'Y',0,' ',0,'S',0,'M',0,'K',0}")
@@ -61,3 +62,19 @@ edit(u,'needs_save?" WAIT SILENCE"', 'needs_save?" SESSION"')
 # Match H1's AC79 hardware floating point ABI for the application only.
 edit(p,'flags.extend(["-Ifirmware/anomaly"', 'flags.extend(["-mcpu=r3","-mfprev1","-ffp-contract=off","-Ifirmware/anomaly"')
 edit(p,'("common/bin/objdump", "-d",', '("common/bin/objdump", "-d", "-mcpu=r3",')
+edit(u,'SMALL void h1_button(int btn,int down){','''static int lib_button(int,int);static int lib_open;
+static void lib_draw(void),lib_turn(int,int),lib_enter(int);
+SMALL void h1_button(int btn,int down){
+    if(lib_open && lib_button(btn,down))return;''')
+edit(u,'btn_ms[btn]=now;btn_fired[btn]=0;', '''btn_ms[btn]=now;btn_fired[btn]=0;
+    if((btn==H1_BTN_HOME||btn==H1_BTN_SAVE)&&(btn_held&(1u<<H1_BTN_HOME))&&(btn_held&(1u<<H1_BTN_SAVE))){
+        btn_fired[H1_BTN_HOME]=btn_fired[H1_BTN_SAVE]=1;
+        lib_enter(0);return;
+    }''')
+edit(u,'switch (enc) {\n    case H1_ENC_ALGO:\n        set_instrument(advance(st.inst,d));','''if(lib_open){lib_turn(enc,d);return;}
+    switch (enc) {
+    case H1_ENC_ALGO:
+        set_instrument(advance(st.inst,d));''')
+edit(u,'set_algo(st.ip[st.inst].algo + d);','''if(d>0&&st.ip[st.inst].algo==NALGOS(st.inst)-1){lib_enter(1);return;}
+        set_algo(st.ip[st.inst].algo + d);''')
+edit(u,'if (page == PG_HOME) {\n        f32 dim=', 'if(lib_open)lib_draw();else if (page == PG_HOME) {\n        f32 dim=')

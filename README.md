@@ -1,6 +1,6 @@
-# ANOMALY OS 0.25.0-test · SMK-37 Pro
+# ANOMALY OS 0.26.0-test · SMK-37 Pro
 
-Versão experimental com as 15 engines do ANOMALY 0.25.0. SCALE duas vezes abre VOICE. KEY VEL limita proporcionalmente teclas, pads e MIDI. TRANSP vai de −12 a +12 semitons. SCALE três vezes abre MIDI com BEND até 24. Cinco vezes abre MOD WHEEL. GLOBE duas vezes abre CHARACTER. A fila de notas é atendida durante o desenho e a transmissão da tela. O bloco de áudio passou de 256 para 128 amostras. A latência física ainda precisa ser medida.
+Versão experimental com as 15 engines do ANOMALY 0.26.0. SCALE duas vezes abre VOICE. KEY VEL limita proporcionalmente teclas, pads e MIDI. TRANSP vai de −12 a +12 semitons. SCALE três vezes abre MIDI com BEND até 24. Cinco vezes abre MOD WHEEL. GLOBE duas vezes abre CHARACTER. A fila de notas é atendida durante o desenho e a transmissão da tela. O bloco de áudio passou de 256 para 128 amostras. A latência física ainda precisa ser medida.
 
  Somente SMK-37 Pro, identidade SMK-37 Pro_923. Não use no FM-1, Elite ou MKE. Testes automatizados do núcleo não validam o painel físico. Antes de instalar, faça e verifique um backup completo de 1 MiB e tenha o firmware original do seu modelo. [Backup e recuperação](https://github.com/genkigenki/fm1-to-smk37/blob/54252ffa2219e3c9cd7eb70f4e99b361eaa048e1/docs/02-update-and-recovery.md). Use um instalador compatível com o Pro que valide o modelo, inclusive ao retomar uma atualização. Nunca force uma identidade divergente. Para voltar ao original use o M-UPGRADE com o pacote de fábrica Pro.
 
@@ -26,8 +26,18 @@ Versão experimental com as 15 engines do ANOMALY 0.25.0. SCALE duas vezes abre 
 | Teclado | 37 teclas C3–C6 com velocidade. Primeiro F–B cromático dispara acordes quando ativo |
 | Pads | Duas fileiras cromáticas a partir de F3, de baixo para cima e da esquerda para a direita. Os sete primeiros duplicam os gatilhos de acordes |
 
-Os faders atuam ao mover. Ative o filtro ou efeito na respectiva página. Comece com volume baixo, sem tocar nas rodas ao ligar. Teste a ordem dos encoders, as duas fileiras de pads, velocidade e oitavas, depois LAYER e CHORD + LEAD. Acordes apenas na sessão. Áudio pela saída do teclado. USB MIDI em modo dispositivo. Sem USB Host, USB Audio, TRS MIDI, pedal ou Bluetooth neste port.
+Os faders atuam ao mover. Ative o filtro ou efeito na respectiva página. Comece com volume baixo, sem tocar nas rodas ao ligar. Teste a ordem dos encoders, as duas fileiras de pads, velocidade e oitavas, depois LAYER e CHORD + LEAD. Acordes persistem ao salvar uma cena. Áudio pela saída do teclado. USB MIDI em modo dispositivo. Sem USB Host, USB Audio, TRS MIDI, pedal ou Bluetooth neste port.
 
 ## Fontes e compilação
 
-A rotina em .github/workflows/smk37.yml aplica h1.patch, fm1-024.patch, battery.py (sem leitura de bateria no SMK) e fm1-025.patch ao H1 v0.4.0, adapta uma cópia independente com smk37/adapt.py sobre genkigenki/Felucca b67312cd25bd01b097ed69388b83e86bd8449365 e compila com BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh. Código combinado do teclado sob GPL-3.0-only. H1 de Jake Handy (MIT), Felucca de Leo Kuroshita e Hügelton Instruments, suporte SMK de M. Geisler (genkigenki). Consulte os avisos e licenças das bases e os créditos de samples.
+A rotina em .github/workflows/smk37.yml aplica h1.patch, fm1-024.patch, battery.py (sem leitura de bateria no SMK) , fm1-025.patch e smk-026.patch ao H1 v0.4.0, adapta uma cópia independente com smk37/adapt.py sobre genkigenki/Felucca b67312cd25bd01b097ed69388b83e86bd8449365 e compila com BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh. Código combinado do teclado sob GPL-3.0-only. H1 de Jake Handy (MIT), Felucca de Leo Kuroshita e Hügelton Instruments, suporte SMK de M. Geisler (genkigenki). Consulte os avisos e licenças das bases e os créditos de samples.
+
+## USER e SCENE
+
+Pressione PATCH e BT juntos e solte. K5 para a esquerda seleciona USER (8 por engine, parte em foco), para a direita SCENE (16). K4 ou K6 escolhe posição. K7 move o cursor e K8 altera a letra do nome de dez caracteres. Renomear seleciona SAVE. K3 para a direita salva, para a esquerda carrega. Confira a ação no visor e pressione BT para confirmar. Repita BT para substituir. PATCH cancela. Depois do último preset de fábrica, avance com K4 para percorrer os USER ocupados e confirme com BT.
+
+Para gravar, solte as notas e aguarde as caudas. Se aparecer WAIT FOR SILENCE, espere e aperte BT novamente. Espere SAVED antes de desligar. FLASH ERROR ou NO FREE SECTOR indica falha de leitura ou espaço insuficiente. Os bancos usam somente setores vazios ou próprios na área de dados do SMK. Outros firmwares e restaurações podem apagar os bancos. Não há exportação nesta versão.
+
+USER guarda o som editado, inclusive macros, envelope, LFOs, filtro, matriz, glide, efeitos e opções de MAMMOTH. SCENE guarda os sons ativos de SINGLE, LAYER ou CH+LEAD, foco, mix, afinação, divisão, escala, oitava, transposição, strum e bancos de acordes. Carregar interrompe as notas e substitui as edições atuais, incluindo os acordes em uma cena. BPM, Character, master e canais MIDI continuam globais.
+
+MUTANT agora é um brass polifônico com CUTOFF, CONTOUR, SPREAD e SWELL. Esta versão também revisa as transições monofônicas e a cauda do Plate.

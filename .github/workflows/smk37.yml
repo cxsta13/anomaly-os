@@ -24,6 +24,7 @@ jobs:
           git -C h1 apply ../anomaly/fm1-024.patch
           python3 anomaly/battery.py h1
           git -C h1 apply ../anomaly/fm1-025.patch
+          git -C h1 apply ../anomaly/smk-026.patch
           rm h1/core/{inst_bonk,inst_pip,inst_tilt,inst_plunk,plunk_data}.c h1/core/plunk_data.h
       - name: Install build dependencies
         run: |
@@ -56,6 +57,8 @@ jobs:
           cc -O2 -std=c99 -Ifirmware/anomaly firmware/anomaly/*.c ../smk37/test.c -o /tmp/panel
           /tmp/panel
           python3 ../smk37/test-latency.py
+          cc -O2 -std=c99 -DTEST_STORE -Ifirmware/anomaly firmware/anomaly/*.c ../smk37/test-store.c -o /tmp/banks
+          /tmp/banks
           cc -O2 -std=c99 -Ifirmware/anomaly firmware/anomaly/*.c ../anomaly/test-space.c -o /tmp/test-space
           /tmp/test-space
       - name: Build SMK-37 Pro
@@ -63,7 +66,7 @@ jobs:
         run: |
           mkdir release
           (cd board && BOARD=smk37 MODEL=pro FELUCCA_SIZE=0 FELUCCA_CDC=0 FELUCCA_UAC=0 sh build.sh) 2>&1 | tee release/build.log
-          cp board/build/anomaly-smk37-pro-0.25.0-test.fwsc release/
+          cp board/build/anomaly-smk37-pro-0.26.0-test.fwsc release/
           cp board/LICENSE release/Felucca-LICENSE
           cp h1/LICENSE release/H1-LICENSE
           cp h1/docs/SAMPLES.md release/
@@ -72,5 +75,5 @@ jobs:
           sha256sum *.fwsc > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ANOMALY-0.25.0-SMK37-Pro-test
+          name: ANOMALY-0.26.0-SMK37-Pro-test
           path: release/
